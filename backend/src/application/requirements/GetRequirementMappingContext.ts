@@ -33,6 +33,21 @@ export class GetRequirementMappingContext {
     }
 
     const operations = await this.apiOperationRepository.findByProject(requirement.projectId);
+    return this.build(requirementId, requirement, operations);
+  }
+
+  async executeForProject(projectId: string): Promise<Pick<RequirementMappingContext, 'requirementId' | 'lowConfidence' | 'mappingConfidencePercent'>[]> {
+    const [requirements, operations] = await Promise.all([
+      this.requirementRepository.findByProject(projectId),
+      this.apiOperationRepository.findByProject(projectId),
+    ]);
+    return requirements.map(requirement => {
+      const { requirementId, lowConfidence, mappingConfidencePercent } = this.build(requirement.id, requirement, operations);
+      return { requirementId, lowConfidence, mappingConfidencePercent };
+    });
+  }
+
+  private build(requirementId: string, requirement: any, operations: Awaited<ReturnType<ApiOperationRepository['findByProject']>>): RequirementMappingContext {
     const diagnostics = getOperationMatchDiagnostics(requirement, operations);
 
     const rankedOperations: OperationMatchDto[] = diagnostics.ranked.map((entry) => ({

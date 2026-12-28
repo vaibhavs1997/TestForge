@@ -1,3 +1,5 @@
+import { useClientPagination } from '../../../hooks/useClientPagination';
+import { ClientPageControls } from '../../../components/tables/ClientPageControls';
 // External libraries
 import React from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
@@ -61,7 +63,9 @@ const SuitePageContent: React.FC<{ projectId: string; navigate: ReturnType<typeo
     });
   }, [search, suites]);
 
-  const getStatusBadge = (status: SuiteStatus) => {
+  const listPage = useClientPagination(filteredSuites);
+
+    const getStatusBadge = (status: SuiteStatus) => {
     const variants: Record<SuiteStatus, 'success' | 'warning' | 'secondary'> = {
       'Active': 'success',
       'Draft': 'secondary',
@@ -235,7 +239,7 @@ const SuitePageContent: React.FC<{ projectId: string; navigate: ReturnType<typeo
                     </tr>
                   </thead>
                   <tbody className='divide-y divide-border'>
-                    {filteredSuites.map((suite) => (
+                    {listPage.items.map((suite) => (
                       <tr
                         key={suite.id}
                         className={`hover:bg-surface transition-colors cursor-pointer ${
@@ -286,7 +290,8 @@ const SuitePageContent: React.FC<{ projectId: string; navigate: ReturnType<typeo
           </CardContent>
         </Card>
 
-        {/* Right Panel - Suite Details */}
+        <ClientPageControls {...listPage} />
+      {/* Right Panel - Suite Details */}
         {selectedSuite && (
           <Card className='lg:col-span-1'>
             <CardHeader>

@@ -36,7 +36,7 @@ Non-development `/api` requests use an in-memory IP rate limiter (100 requests p
 
 ## Known gaps
 
-- The rate limiter is process-local and uses the first `X-Forwarded-For` value; it is not a distributed or independently trusted proxy-aware limiter.
+- The rate limiter is process-local. Client addresses come from Express, which ignores forwarded headers unless explicit proxy IPs or CIDRs are configured using `TESTFORGE_TRUSTED_PROXIES`. Configure only controlled proxy hops and restrict direct backend access. Use a shared store or edge rate limiting for multiple replicas.
 - The current single-node JSON/file persistence, scheduler, activity hub, and durable worker are not suitable for multi-replica deployment.
 - TestForge does not additionally encrypt backup archives; deployment storage/off-host backup encryption is required operationally.
 - The frontend API workspace can hold request credentials in browser/session state for the active workflow; this is a deliberate compatibility behavior and requires care when changing persistence.

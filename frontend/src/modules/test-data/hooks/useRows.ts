@@ -4,7 +4,7 @@ import { rowService } from '../services/rowService';
 import type { CreateRowInput } from '../types';
 import { queryKeys } from '../../../constants';
 
-export const useRows = (projectId?: string, datasetId?: string) => {
+export const useRows = (projectId?: string, datasetId?: string, enabled = true) => {
   const { data, isLoading, isError, error, refetch, create, update, remove, isCreating, isUpdating, isDeleting } = useCRUD({
     queryKey: queryKeys.rows(projectId || '', datasetId || ''),
     service: {
@@ -13,7 +13,7 @@ export const useRows = (projectId?: string, datasetId?: string) => {
       update: (rowId: string, values: Record<string, any>) => rowService.updateRow(projectId || '', rowId, values),
       delete: (rowId: string) => rowService.deleteRow(projectId || '', rowId),
     },
-    enabled: !!projectId && !!datasetId,
+    enabled: enabled && !!projectId && !!datasetId,
   });
 
   return {

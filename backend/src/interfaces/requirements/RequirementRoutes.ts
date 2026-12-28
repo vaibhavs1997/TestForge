@@ -159,6 +159,7 @@ const requirementController = new RequirementController(
 
 const router = Router();
 
+router.get('/projects/:projectId/requirement-mapping-contexts', asyncHandler((req, res) => requirementController.getProjectMappingContexts(req, res)));
 // Requirement routes
 router.get('/projects/:projectId/requirements', asyncHandler((req, res) => requirementController.listRequirements(req, res)));
 router.post('/projects/:projectId/requirements', asyncHandler((req, res) => requirementController.createRequirement(req, res)));

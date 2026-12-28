@@ -1,7 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { cn } from '../../utils/cn';
-import brandMark from '../../assets/images/testforge-brand-mark.png';
+import brandMark from '../../assets/images/testforge-brand-mark.webp';
 
 export type BrandLogoVariant = 'sidebar' | 'header' | 'landing' | 'compact';
 
@@ -28,7 +28,7 @@ const labelClass: Record<BrandLogoVariant, string> = {
 };
 
 /**
- * TestsForge brand mark — PNG on a light card so it reads on dark app chrome.
+ * TestForge brand mark — WebP on a light card so it reads on dark app chrome.
  */
 export const BrandLogo: React.FC<BrandLogoProps> = ({
   variant = 'sidebar',
@@ -46,13 +46,13 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
     >
       <img
         src={brandMark}
-        alt="TestForge — AI-Powered Quality Assurance"
+        alt=""
         className={cn('scale-[1.55] rounded-lg object-cover', imageClass[variant])}
         width={64}
         height={64}
         decoding="async"
       />
-      {showLabel && <span className={cn('font-bold tracking-tight text-text', labelClass[variant])}>TestsForge</span>}
+      {showLabel && <span className={cn('font-bold tracking-tight text-text', labelClass[variant])}>TestForge</span>}
     </span>
   );
 
@@ -64,7 +64,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
     <Link
       to={linkTo}
       className="inline-flex shrink-0 rounded-xl transition-opacity hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-      aria-label="TestsForge home"
+      aria-label="TestForge home"
     >
       {content}
     </Link>

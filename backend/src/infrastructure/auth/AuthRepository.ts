@@ -50,11 +50,18 @@ export class AuthRepository {
     organizationName: string;
   }): Promise<PublicUser> {
     const email = normalizeEmail(input.email);
-    if (!email.includes('@')) {
+    if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       throw new Error('A valid email address is required');
     }
     if (input.password.length < 6) {
       throw new Error('Password must be at least 6 characters');
+    }
+
+    if (Buffer.byteLength(input.password, 'utf8') > 72) {
+      throw new Error('Password must be at most 72 bytes');
+    }
+    if (input.firstName.length > 100 || input.lastName.length > 100 || input.organizationName.length > 200) {
+      throw new Error('Account details exceed the maximum length');
     }
 
     const existing = await this.findUserByEmail(email);

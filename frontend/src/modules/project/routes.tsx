@@ -3,17 +3,25 @@ import React, { Suspense, lazy } from 'react';
 import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 
 // Project pages
-import { ProjectsHomePage } from './pages';
+import { ProjectsHomePage } from './pages/ProjectsHomePage';
 
 // Project workspace components (tabbed workspaces that reuse existing modules)
-import { RequirementsWorkspace } from './components/RequirementsWorkspace';
-import { ExecutionWorkspace } from './components/ExecutionWorkspace';
-import { TestDataWorkspace } from './components/TestDataWorkspace';
+
+
+
 
 // Existing module pages reused directly inside the workspace
-import { ApiExecutionPage } from '../api-execution';
-import { KnowledgePage } from '../knowledge/pages/KnowledgePage';
-import { ReportRoutes } from '../report/routes';
+
+
+
+
+// Load each workspace only when its route is opened.
+const RequirementsWorkspace = lazy(() => import('./components/RequirementsWorkspace'));
+const ExecutionWorkspace = lazy(() => import('./components/ExecutionWorkspace'));
+const TestDataWorkspace = lazy(() => import('./components/TestDataWorkspace'));
+const ApiExecutionPage = lazy(() => import('../api-execution/pages/ApiExecutionPage'));
+const KnowledgePage = lazy(() => import('../knowledge/pages/KnowledgePage').then(m => ({ default: m.KnowledgePage })));
+const ReportRoutes = lazy(() => import('../report/routes'));
 
 // Lazy load Administration and Developer Tools modules
 const RecommendationsPage = lazy(() => import('../recommendation/pages/RecommendationsPage').then(m => ({ default: m.RecommendationsPage })));
@@ -69,6 +77,7 @@ const ProjectWorkspace: React.FC = () => {
   const ProjectPluginManagementPage = () => <PluginManagementPage />;
 
   return (
+    <Suspense fallback={<PageLoader />}>
     <Routes key={location.pathname}>
       {/* Primary workflow */}
       <Route path={projectModules.overview} element={<PipelineDashboard projectId={projectId} />} />
@@ -97,6 +106,7 @@ const ProjectWorkspace: React.FC = () => {
       {/* Default to overview */}
       <Route index element={<PipelineDashboard projectId={projectId} />} />
     </Routes>
+    </Suspense>
   );
 };
 

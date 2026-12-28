@@ -6,6 +6,7 @@ interface RateLimitConfig {
   max: number;
   message?: string;
   skipSuccessfulRequests?: boolean;
+  keyPrefix?: string;
 }
 
 const defaultConfig: RateLimitConfig = {
@@ -24,10 +25,10 @@ export function createRateLimiter(config: Partial<RateLimitConfig> = {}, store: 
   const mergedConfig = { ...defaultConfig, ...config };
 
   return async (req: Request, res: Response, next: NextFunction) => {
-    const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0].trim() || req.ip || req.connection.remoteAddress || 'unknown';
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
     const now = Date.now();
 
-    const record = await store.increment(clientIp, mergedConfig.windowMs);
+    const record = await store.increment((mergedConfig.keyPrefix ?? "api") + ":" + clientIp, mergedConfig.windowMs);
 
     if (record.count > mergedConfig.max) {
       return res.status(429).json({

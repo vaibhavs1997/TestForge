@@ -1,3 +1,5 @@
+import { useClientPagination } from '../../../hooks/useClientPagination';
+import { ClientPageControls } from '../../../components/tables/ClientPageControls';
 // VersionHistoryPage - Displays version history for entities
 import { useState, useEffect, useCallback } from 'react';
 import { useVersions, useVersionComparison } from '../hooks';
@@ -31,6 +33,8 @@ export function VersionHistoryPage() {
     if (selectedEntityId && v.entityId !== selectedEntityId) return false;
     return true;
   });
+
+  const listPage = useClientPagination([...filteredVersions].sort((a, b) => b.versionNumber - a.versionNumber));
 
   const handleRestore = async (versionId: string) => {
     if (!projectId) return;
@@ -239,9 +243,7 @@ export function VersionHistoryPage() {
           />
         ) : (
           <div className="divide-y divide-gray-200">
-            {filteredVersions
-              .sort((a, b) => b.versionNumber - a.versionNumber)
-              .map((version) => (
+            {listPage.items.map((version) => (
                 <div
                   key={version.id}
                   className="p-6 hover:bg-background transition-colors"
@@ -311,6 +313,7 @@ export function VersionHistoryPage() {
         )}
       </div>
 
+      <ClientPageControls {...listPage} />
       <ConfirmDialog
         open={!!versionToDelete}
         title="Delete version"

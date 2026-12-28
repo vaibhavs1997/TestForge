@@ -1,3 +1,5 @@
+import { useClientPagination } from '../../../hooks/useClientPagination';
+import { ClientPageControls } from '../../../components/tables/ClientPageControls';
 // AuditLogPage - Displays audit logs for the project
 import { useState, useEffect, useCallback } from 'react';
 import { useAuditLogs } from '../hooks';
@@ -32,7 +34,9 @@ export function AuditLogPage() {
     endDate: '',
   });
 
-  const [selectedLog, setSelectedLog] = useState<AuditLog | null>(null);
+  const listPage = useClientPagination(logs);
+
+    const [selectedLog, setSelectedLog] = useState<AuditLog | null>(null);
   const [logToDelete, setLogToDelete] = useState<AuditLog | null>(null);
   const [deletingLog, setDeletingLog] = useState(false);
 
@@ -281,7 +285,7 @@ export function AuditLogPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-200">
-              {logs.map((log) => (
+              {listPage.items.map((log) => (
                 <tr key={log.id} className="hover:bg-background">
                   <td className="px-6 py-4 whitespace-nowrap text-sm">
                     {formatDate(log.timestamp)}
@@ -333,6 +337,7 @@ export function AuditLogPage() {
         )}
       </div>
 
+      <ClientPageControls {...listPage} />
       {/* Log Detail Modal */}
       {selectedLog && (
         <div className="app-modal-backdrop fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4">

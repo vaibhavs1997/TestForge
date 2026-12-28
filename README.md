@@ -48,6 +48,26 @@ TestForge/
 - Knowledge documents with categories, tags, and replace/remove workflows
 - Dark and light theme support
 
+## Platform capabilities
+
+- **Operations** — Project team permissions, monitoring, durable audit records,
+  encrypted backup tooling and an optional dedicated execution worker.
+  See [Phase 2 operations](docs/PHASE2_OPERATIONS.md),
+  [project teams](docs/PROJECT_TEAMS.md) and [worker deployment](docs/EXECUTION_WORKER.md).
+- **Automation** — Project workflows, synthetic data, mock routes, execution
+  evidence, contract impact analysis and CI integration.
+  See [Phase 3 automation](docs/PHASE3_AUTOMATION.md).
+- **Quality intelligence** — Failure analysis, cited project knowledge answers,
+  model comparisons, review decisions and release narratives under
+  **Execution → Quality intelligence**. See [Phase 4 AI](docs/PHASE4_AI.md)
+  for provider configuration and limitations.
+- **Performance** — On-demand workspaces, paged lists and dataset rows,
+  batched mapping summaries and a CI bundle budget.
+  See [Phase 5 performance](docs/PHASE5_PERFORMANCE.md).
+
+PostgreSQL upgrades are optional and require offline migration and recovery
+planning. The supported deployment remains single-node.
+
 ## Tech Stack
 
 ### Frontend
@@ -65,8 +85,9 @@ TestForge/
 - Mixed persistence depending on module:
   - File-based JSON persistence with per-file locking
   - SQLite-backed repositories for selected data stores
+  - Optional PostgreSQL registry, workspace storage, durable jobs and scheduler leases
   - In-memory repositories for ephemeral services
-- Optional API key / JWT authentication on `/api` routes
+- API key / JWT authentication and project-scoped team permissions
 
 ## Engineering Standards
 
@@ -193,7 +214,7 @@ single-node only.
 - Local state with React hooks
 - Server state with TanStack Query
 - Project selection with Zustand
-- Request, environment, runtime token, and response persistence with `localStorage` where useful
+- Request and environment workspace state may use browser storage during the active workflow. See [security guidance](docs/SECURITY.md) for sensitive state and logout behavior.
 - Backend persistence for datasets, rows, mappings, reservations, and knowledge documents
 - Runtime-generated root-level snapshots are ignored and are not source fixtures
 
@@ -254,7 +275,13 @@ npm run dev:backend
 npm run dev:frontend
 npm test
 npm run lint
+npm run typecheck
+npm run test:e2e
 ```
+
+After `npm run build:frontend`, check the bundle budget with
+`npm run performance:bundle`. Run `npm run benchmark:rows` for the
+synthetic row-processing benchmark.
 
 Frontend checks can also be run directly from the frontend workspace:
 
@@ -305,3 +332,7 @@ TestForge follows a dev -> prod branching model with versioned releases.
 6. The workflow creates a tag and promotes code to `main`
 7. Production deployment is triggered from `main`
 
+
+## Website launch readiness
+
+See the [website launch checklist](docs/LAUNCH_CHECKLIST.md) for the 20-item review, deployment settings and remaining launch decisions.

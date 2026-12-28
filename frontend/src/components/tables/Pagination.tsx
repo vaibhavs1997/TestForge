@@ -51,6 +51,7 @@ export const Pagination: React.FC<PaginationProps> = ({
         </span>
         {onPageSizeChange && (
           <select
+            aria-label="Items per page"
             value={pageSize}
             onChange={(e) => {
               onPageSizeChange(Number(e.target.value));
@@ -71,6 +72,7 @@ export const Pagination: React.FC<PaginationProps> = ({
         <Button
           variant="outline"
           size="sm"
+          aria-label="Previous page"
           onClick={() => onPageChange(page - 1)}
           disabled={page <= 1}
         >
@@ -82,6 +84,7 @@ export const Pagination: React.FC<PaginationProps> = ({
         <Button
           variant="outline"
           size="sm"
+          aria-label="Next page"
           onClick={() => onPageChange(page + 1)}
           disabled={page >= totalPages}
         >

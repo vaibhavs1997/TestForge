@@ -13,6 +13,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export function validateEmail(email: string): string | undefined {
   const trimmed = email.trim();
   if (!trimmed) return 'Email is required';
+  if (trimmed.length > 254) return 'Email is too long';
   if (!EMAIL_RE.test(trimmed)) return 'Enter a valid email address';
   return undefined;
 }
@@ -22,6 +23,7 @@ export function validatePassword(password: string, forRegister = false): string 
   const minLen = forRegister ? 6 : 8;
   if (password.length < minLen) return `Password must be at least ${minLen} characters`;
   if (forRegister) {
+    if (new TextEncoder().encode(password).length > 72) return 'Password must be at most 72 bytes';
     if (!/[A-Za-z]/.test(password) || !/[0-9]/.test(password)) {
       return 'Use at least one letter and one number';
     }
@@ -49,6 +51,9 @@ export function validateRegisterForm(input: {
     errors.confirmPassword = 'Passwords do not match';
   }
 
+  if (input.firstName.length > 100) errors.firstName = 'First name is too long';
+  if (input.lastName.length > 100) errors.lastName = 'Last name is too long';
+  if (input.organizationName.length > 200) errors.organizationName = 'Organization name is too long';
   if (!input.organizationName.trim()) {
     errors.organizationName = 'Organization name is required';
   }

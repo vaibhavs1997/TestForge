@@ -1,4 +1,6 @@
 import './config/bootstrapEnv.js';
+import { existsSync } from 'node:fs';
+import { checkProjectDatabase } from './infrastructure/project/ProjectMigration.js';
 import { acquireRuntimeStorageLock } from './infrastructure/persistence/RuntimeStorageLock.js';
 import { createProjectResourceAuthorizer } from './interfaces/middleware/projectResourceAccess.js';
 // External libraries
@@ -72,6 +74,11 @@ async function bootstrap(): Promise<void> {
     process.exit(1);
   }
 
+  if (container.projectDatabase) {
+    await checkProjectDatabase(container.projectDatabase, true);
+  } else if (existsSync('data/projects/postgres-volume-id')) {
+    throw new Error('This data volume is bound to PostgreSQL. Refusing to start with a file registry.');
+  }
   const ragConnection = new PostgresConnection(config.rag);
   const ragHealth = new RagDatabaseHealthService(config.rag, ragConnection);
   let retrieval = new RetrieveProjectKnowledge(undefined, undefined);
@@ -237,13 +244,19 @@ async function bootstrap(): Promise<void> {
   const readinessHandler = async (_req: express.Request, res: express.Response) => {
     const rag = await ragHealth.check();
     const mongodb = { enabled: Boolean(config.mongodbUri), connected: !config.mongodbUri || isMongoConnected() };
-    const ready = mongodb.connected && (!rag.enabled || (rag.connected && rag.pgvectorEnabled));
+    const projects = { driver: config.persistenceDriver, connected: true };
+    if (container.projectDatabase) {
+      try { await checkProjectDatabase(container.projectDatabase); }
+      catch { projects.connected = false; }
+    }
+    const ready = projects.connected && mongodb.connected && (!rag.enabled || (rag.connected && rag.pgvectorEnabled));
     res.status(ready ? 200 : 503).json({
       status: ready ? 'ready' : 'not_ready',
       uptime: Math.round((Date.now() - serverStartTime) / 1000),
       version: config.version,
       build: config.buildTimestamp,
       mongodb,
+      projects,
       rag,
     });
   };
@@ -356,6 +369,7 @@ async function bootstrap(): Promise<void> {
       await drained;
       await disconnectMongo();
       await ragConnection.close();
+      await container.projectDatabase?.close();
       await releaseStorage();
       logger.info('HTTP server closed.');
       process.exit(0);

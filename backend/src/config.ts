@@ -36,7 +36,9 @@ function assertSecretStoreKey(value: string | undefined, required: boolean): voi
 }
 
 /** Configuration boundary for the optional PostgreSQL/pgvector RAG subsystem. */
-export interface RagDatabaseConfig {
+export type RagDatabaseConfig = PostgresConfig;
+export interface PostgresConfig {
+  statementTimeoutMs?: number;
   enabled: boolean;
   databaseUrl?: string;
   connectionTimeoutMs: number;
@@ -55,7 +57,26 @@ export interface EmbeddingConfig {
 }
 export interface AiCapabilityConfig { enabled: boolean; defaultProvider?: string; defaultModel?: string; fallbackProvider?: string; fallbackModel?: string; timeoutMs: number; retryLimit: number; temperature: number; externalGovernanceMode: 'ALLOW' | 'REDACT' | 'LOCAL_ONLY'; }
 
-export type PersistenceDriver = 'json' | 'memory' | 'sqlite';
+export type PersistenceDriver = 'json' | 'memory' | 'sqlite' | 'postgres';
+
+export function persistenceDriverFor(env: NodeJS.ProcessEnv): PersistenceDriver {
+  const driver = env.PERSISTENCE_DRIVER?.trim().toLowerCase() || 'json';
+  if (driver === 'json' || driver === 'memory' || driver === 'sqlite' || driver === 'postgres') return driver;
+  throw new Error('Unsupported PERSISTENCE_DRIVER.');
+}
+
+export function projectDatabaseConfig(env: NodeJS.ProcessEnv): PostgresConfig {
+  const databaseUrl = env.TESTFORGE_PROJECT_DATABASE_URL?.trim();
+  try {
+    const url = new URL(databaseUrl || '');
+    if (!['postgres:', 'postgresql:'].includes(url.protocol) || !url.hostname || url.pathname.length < 2 ||
+        url.search || url.hash) throw new Error();
+  } catch {
+    throw new Error('TESTFORGE_PROJECT_DATABASE_URL must specify a PostgreSQL host and database without URL options.');
+  }
+  return { enabled: true, databaseUrl, statementTimeoutMs: 30000, connectionTimeoutMs: 5000, maxPoolSize: 5,
+    ssl: isDeploymentEnvironment(env.NODE_ENV || '') || env.TESTFORGE_PROJECT_DATABASE_TLS === 'true' };
+}
 
 export interface AuthConfig {
   enabled: boolean;
@@ -115,9 +136,8 @@ export function validateConfig(env: NodeJS.ProcessEnv = process.env): AppConfig 
     throw new Error(`Configuration validation failed. PORT must be a valid port number, got: ${env.PORT}`);
   }
 
-  const driverRaw = (env.PERSISTENCE_DRIVER || 'json').toLowerCase();
-  const persistenceDriver: PersistenceDriver =
-    driverRaw === 'memory' || driverRaw === 'sqlite' ? driverRaw : 'json';
+  const persistenceDriver = persistenceDriverFor(env);
+  if (persistenceDriver === 'postgres') projectDatabaseConfig(env);
 
   const mongodbUri = env.MONGODB_URI?.trim() || undefined;
   const auth = getAuthConfig(env);
@@ -159,7 +179,7 @@ export function validateConfig(env: NodeJS.ProcessEnv = process.env): AppConfig 
   if (env.BACKEND_REPLICAS && Number(env.BACKEND_REPLICAS) !== 1) {
     throw new Error('Configuration validation failed. Only one backend replica is supported.');
   }
-  if (deploymentEnvironment && persistenceDriver === 'json' && env.TESTFORGE_ALLOW_SINGLE_NODE_JSON !== 'true') {
+  if (deploymentEnvironment && (persistenceDriver === 'json' || persistenceDriver === 'postgres') && env.TESTFORGE_ALLOW_SINGLE_NODE_JSON !== 'true') {
     throw new Error('Configuration validation failed. JSON persistence is single-node only. Set TESTFORGE_ALLOW_SINGLE_NODE_JSON=true only for an explicitly single-node deployment, or configure durable database-backed repositories.');
   }
   if (runtimeMode === 'distributed') {

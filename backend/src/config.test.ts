@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getEnterpriseAuthConfig, validateConfig } from './config.js';
+import { getEnterpriseAuthConfig, projectDatabaseConfig, validateConfig } from './config.js';
 
 const baseEnv = {
   PORT: '3001',
@@ -11,6 +11,17 @@ const deploymentSecrets = {
 } as NodeJS.ProcessEnv;
 
 describe('validateConfig', () => {
+  it('requires a separate database for PostgreSQL projects and preserves the single-node boundary', () => {
+    const env = { ...baseEnv, PERSISTENCE_DRIVER: 'postgres', RAG_DATABASE_URL: 'postgres://rag/db' };
+    expect(() => validateConfig(env)).toThrow('TESTFORGE_PROJECT_DATABASE_URL');
+    const configured = { ...env, TESTFORGE_PROJECT_DATABASE_URL: 'postgresql://db/testforge' };
+    expect(validateConfig(configured).persistenceDriver).toBe('postgres');
+    expect(() => validateConfig({ ...configured, BACKEND_REPLICAS: '2' })).toThrow('one backend');
+    expect(() => validateConfig({ ...configured, RUNTIME_COORDINATION_MODE: 'distributed' })).toThrow('Distributed');
+    expect(projectDatabaseConfig({ ...configured, NODE_ENV: 'production' }).ssl).toBe(true);
+    expect(() => validateConfig({ ...env, TESTFORGE_PROJECT_DATABASE_URL: 'postgres://db/app?sslmode=disable' })).toThrow('without URL options');
+    expect(() => validateConfig({ ...env, PERSISTENCE_DRIVER: 'postgrse' })).toThrow('Unsupported');
+  });
   it.each(['sqlite', 'json', 'memory'])('rejects distributed jobs for %s', (driver) => {
     expect(() => validateConfig({ ...baseEnv, PERSISTENCE_DRIVER: driver, RUNTIME_COORDINATION_MODE: 'distributed' })).toThrow('Distributed execution');
     expect(() => validateConfig({ ...baseEnv, PERSISTENCE_DRIVER: driver, BACKEND_REPLICAS: '2' })).toThrow('one backend');

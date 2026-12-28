@@ -4,6 +4,7 @@
   "private": true,
   "description": "AI API Validation Platform - Monorepo",
   "scripts": {
+    "smoke:postgres": "npm run build:backend && node scripts/postgres-smoke.mjs",
     "smoke:docker": "node scripts/docker-smoke.mjs",
     "setup:local": "node scripts/setup-local.mjs",
     "preflight": "npm run build:backend && node scripts/preflight.mjs",

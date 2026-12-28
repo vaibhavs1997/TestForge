@@ -113,6 +113,13 @@ staging stack, check authenticated access and persistence across a restart, and
 remove the disposable stack. See [Phase 1 verification](docs/PHASE1.md) for
 the test scope and limitations.
 
+### PostgreSQL project registry
+
+The optional [project registry migration](docs/POSTGRES_PROJECTS.md) is the first
+Phase 2 increment. Run `npm run smoke:postgres` with Docker to test a disposable
+PostgreSQL 16 instance. Existing installations continue using their configured driver.
+The knowledge database has separate settings.
+
 ### Local PostgreSQL + pgvector
 
 The application can run its existing JSON/SQLite persistence without PostgreSQL.

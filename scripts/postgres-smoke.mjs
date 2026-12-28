@@ -1,0 +1,124 @@
+// Always provision a fresh database. Never use developer credentials or a live data directory.
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { randomBytes } from 'node:crypto';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
+import { createServer } from 'node:net';
+import assert from 'node:assert/strict';
+import jwt from 'jsonwebtoken';
+import { PostgresConnection } from '../backend/dist/infrastructure/database/PostgresConnection.js';
+import { PostgresProjectRepository } from '../backend/dist/infrastructure/project/PostgresProjectRepository.js';
+import { checkProjectDatabase } from '../backend/dist/infrastructure/project/ProjectMigration.js';
+
+const temp = mkdtempSync(join(tmpdir(), 'forge-pg-'));
+const name = 'testforge-pg-' + randomBytes(6).toString('hex');
+const secret = () => randomBytes(32).toString('hex');
+const password = secret();
+const docker = (...args) => execFileSync('docker', args, {
+  encoding: 'utf8', windowsHide: true, env: { ...process.env, POSTGRES_PASSWORD: password },
+  stdio: ['ignore', 'pipe', 'pipe'],
+});
+const dist = resolve('backend/dist');
+const original = process.cwd();
+let db, server, containerId;
+async function stop() {
+  if (!server || server.exitCode !== null || server.signalCode) return;
+  const exited = once(server, 'exit');
+  server.kill();
+  await exited;
+}
+async function eventually(check) {
+  for (let i = 0; i < 80; i++) {
+    try { if (await check()) return; } catch { /* startup in progress */ }
+    await wait(250);
+  }
+  throw new Error('Test service did not reach the expected state.');
+}
+
+try {
+  process.chdir(temp);
+  containerId = docker('run', '--rm', '-d', '--name', name, '-e', 'POSTGRES_PASSWORD',
+    '-p', '127.0.0.1::5432', '--tmpfs', '/var/lib/postgresql/data', 'postgres:16-alpine').trim();
+  const port = docker('port', containerId, '5432/tcp').trim().split(':').pop();
+  const databaseUrl = 'postgresql://postgres:' + password + '@127.0.0.1:' + port + '/postgres';
+  db = new PostgresConnection({ enabled: true, databaseUrl, ssl: false, maxPoolSize: 5, connectionTimeoutMs: 1500 });
+  await eventually(async () => { await db.verifyConnection(); return true; });
+  const probe = createServer();
+  probe.listen(0, '127.0.0.1');
+  await once(probe, 'listening');
+  const httpPort = probe.address().port;
+  await new Promise(resolve => probe.close(resolve));
+  const env = {
+    ...process.env, NODE_ENV: 'development', PORT: String(httpPort), TESTFORGE_BIND_HOST: '127.0.0.1',
+    TESTFORGE_PROJECT_DATABASE_URL: databaseUrl, TESTFORGE_PROJECT_DATABASE_TLS: 'false',
+    PERSISTENCE_DRIVER: 'postgres', TESTFORGE_AUTH_ENABLED: 'true', TESTFORGE_JWT_SECRET: secret(),
+    TESTFORGE_SECRET_STORE_KEY: randomBytes(32).toString('base64'), DB_PATH: './data/testforge.db',
+    TESTFORGE_API_KEY: '', MONGODB_URI: '', RAG_ENABLED: 'false', EMBEDDING_ENABLED: 'false',
+    AI_ENABLED: 'false', BACKUP_DIR: './data/backups', TESTFORGE_VOLUME_LOCK: 'false',
+  };
+  const migrate = (...args) => spawnSync(process.execPath, [join(dist,'commands/migrateProjects.js'), ...args],
+    { env, windowsHide: true, encoding: 'utf8', timeout: 15000 });
+  mkdirSync('data/projects', { recursive: true });
+  const source = 'data/projects/projects.json';
+  const project = { id: 'P_01', projectKey: 'existing', name: 'Existing', ownerId: 'owner',
+    tenantId: 'organization', status: 'archived', lastOpenedAt: 50, createdAt: 1, updatedAt: 100 };
+  const raw = JSON.stringify([project]);
+  writeFileSync(source, raw);
+  assert.equal(migrate().status, 0);
+  assert.equal(existsSync('data/projects/postgres-volume-id'), false);
+  assert.equal((await db.query("SELECT to_regclass('testforge.projects') AS table_name")).rows[0].table_name, null);
+  // The second record fails at the database boundary. No partial rows or schema may survive.
+  writeFileSync(source, JSON.stringify([project, { ...project, id: 'P_02', projectKey: 'second', name: 'bad\0name' }]));
+  assert.equal(migrate('--apply').status, 1);
+  assert.equal((await db.query("SELECT to_regclass('testforge.projects') AS table_name")).rows[0].table_name, null);
+  writeFileSync(source, raw);
+  assert.equal(migrate('--apply').status, 0);
+  assert.match(migrate('--apply').stdout, /already applied/);
+  assert.equal(readFileSync(source, 'utf8'), raw);
+  await checkProjectDatabase(db, true);
+  const repo = new PostgresProjectRepository(db);
+  assert.deepEqual(JSON.parse(JSON.stringify(await repo.findById(project.id))), project);
+  const created = await Promise.all(Array.from({ length: 8 }, () => repo.create({ name: 'Parallel' })));
+  assert.equal(new Set(created.map(row => row.id)).size, 8);
+  assert.equal(new Set(created.map(row => row.projectKey)).size, 8);
+  await Promise.all([repo.update(project.id, { name: 'Updated' }), repo.update(project.id, { lastOpenedAt: 345 })]);
+  const updated = await repo.findById(project.id);
+  assert.equal(updated.name, 'Updated');
+  assert.equal(updated.lastOpenedAt, 345);
+  await assert.rejects(repo.create({ name: 'Duplicate', projectKey: 'EXISTING' }), /already in use/);
+  await repo.delete(created[0].id);
+  await assert.rejects(repo.create({ name: 'Retired', id: created[0].id }), /retired/);
+  await assert.rejects(repo.create({ name: 'Bad', id: '../invalid' }), /Invalid/);
+  writeFileSync(source, '[]');
+  await assert.rejects(checkProjectDatabase(db, true), /unmatched/);
+  assert.equal(migrate('--apply').status, 1);
+  writeFileSync(source, raw);
+  assert.match(migrate('--apply').stdout, /already applied/);
+  assert.equal((await repo.findById(project.id)).name, 'Updated');
+
+  const origin = 'http://127.0.0.1:' + httpPort;
+  const headers = projects => ({ Authorization: 'Bearer ' + jwt.sign({ sub: 'smoke', projects }, env.TESTFORGE_JWT_SECRET) });
+  server = spawn(process.execPath, [join(dist, 'index.js')], { env, stdio: 'ignore', windowsHide: true });
+  await eventually(async () => (await fetch(origin + '/ready')).ok);
+  const url = origin + '/api/projects/' + project.id;
+  assert.equal((await fetch(url)).status, 401);
+  assert.ok([403,404].includes((await fetch(url, { headers: headers(['unrelated']) })).status));
+  const allowed = await fetch(url, { headers: headers([project.id]) });
+  assert.equal(allowed.status, 200);
+  assert.equal((await allowed.json()).data.name, 'Updated');
+  assert.equal(migrate('--apply').status, 1);
+  await db.query('ALTER TABLE testforge.projects RENAME TO unavailable');
+  assert.equal((await fetch(origin + '/ready')).status, 503);
+  await db.query('ALTER TABLE testforge.unavailable RENAME TO projects');
+  assert.equal((await fetch(origin + '/ready')).status, 200);
+  console.log('PostgreSQL migration, rollback, concurrent writes, ownership, access and readiness passed.');
+} finally {
+  await stop();
+  await db?.close();
+  process.chdir(original);
+  if (containerId) docker('rm', '-f', containerId);
+  rmSync(temp, { recursive: true, force: true });
+}

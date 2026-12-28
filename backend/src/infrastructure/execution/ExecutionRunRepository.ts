@@ -40,6 +40,10 @@ export class ExecutionRunRepository {
         updated = {
           ...items[index],
           ...cloneForStorage(data),
+          // Approved input definitions are captured at creation and never replaced.
+          suiteSnapshot: items[index].suiteSnapshot,
+          testCaseReferences: items[index].testCaseReferences,
+          dependencyGraph: items[index].dependencyGraph,
           updatedAt: Date.now(),
         };
         const next = [...items];

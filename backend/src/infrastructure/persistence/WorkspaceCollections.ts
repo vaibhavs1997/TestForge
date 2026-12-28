@@ -3,7 +3,7 @@ import type { PostgresClient } from '../database/PostgresConnection.js';
 
 // Stable logical collection names, independent of the absolute checkout path.
 export const collections: Record<string, readonly string[]> = {
-  access: ['teams'],
+  access: ['teams'], automation: ['workflows', 'mocks'], 'execution-history': ['entries'],
   apis: ['services', 'operations'], environments: ['environments'], requirements: ['requirements'],
   knowledge: ['business-rules', 'dependencies', 'documentation', 'flows', 'runtime-variables'],
   'test-data': ['datasets', 'columns', 'profiles', 'rows', 'mappings', 'field-data-rules', 'canonical-field-analysis'],

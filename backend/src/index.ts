@@ -1,3 +1,4 @@
+import { automationRoutes } from './interfaces/automation/AutomationRoutes.js';
 import { qualityRoutes } from './interfaces/ai-provider/QualityRoutes.js';
 import { historyRoutes } from './interfaces/execution/HistoryRoutes.js';
 import { contractImpactRoutes } from './interfaces/api/ContractImpactRoutes.js';
@@ -321,6 +322,7 @@ async function bootstrap(): Promise<void> {
   app.use('/api', recommendationRoutes);
   app.use('/api', pipelineRoutes);
   app.use('/api', testSuiteRoutes);
+  app.use('/api', automationRoutes);
   app.use('/api', reportRoutes);
   app.use('/api', integrationRoutes);
   app.use('/api', assertionRoutes);

@@ -342,7 +342,7 @@ test('browser creates a project and distinguishes simulated providers before sav
   const project = await unwrap(await created);
   await page.goto('/projects/' + project.id + '/ai-providers');
   await page.getByRole('button', { name: /Add provider/i }).click();
-  for (const label of ['Claude (Simulated only)', 'OpenAI (Live adapter)', 'Ollama (Local adapter)', 'Custom (Unavailable)']) {
+  for (const label of ['Claude (Live adapter)', 'OpenAI (Live adapter)', 'Ollama (Local adapter)', 'Custom (Unavailable)']) {
     await expect(page.locator('option').filter({ hasText: label })).toHaveCount(1);
   }
   await page.goto('/projects/' + project.id + '/testdata');
@@ -352,4 +352,32 @@ test('browser creates a project and distinguishes simulated providers before sav
     await expect(section).toHaveAttribute('aria-pressed', 'true');
   }
   await expect(page.getByRole('button', { name: 'New Dataset' })).toBeVisible();
+});
+
+test('automation saves and executes workflows, serves mocks and records evidence', async ({ request, page }) => {
+  const fixture = await createExecutableFixture(request, {
+    name: 'automation-' + Date.now(), path: '/widgets',
+    environment: { tier: 'DEVELOPMENT', executionPolicy: { outboundEgressPolicy: {
+      allowLoopback: true, allowPrivateNetworks: true, allowedHosts: ['127.0.0.1'], allowedPorts: [3102],
+    } } },
+  });
+  const auth = headers([fixture.projectId]);
+  const base = api + '/projects/' + fixture.projectId + '/automation';
+  const workflow = await unwrap(await request.post(base + '/workflows', {
+    headers: auth, data: { name: 'E2E workflow', nodes: [{ planId: fixture.plans[0].id, bindings: [] }] },
+  }));
+  const run = await unwrap(await request.post(base + '/workflows/' + workflow.id + '/execute', { headers: auth, data: {} }));
+  expect(run.stepResults).toHaveLength(1);
+  const history = await unwrap(await request.get(base + '/history', { headers: auth }));
+  expect(history).toEqual(expect.arrayContaining([expect.objectContaining({ runId: run.id, integrityValid: true })]));
+  const mock = await unwrap(await request.post(base + '/mocks', { headers: auth,
+    data: { method: 'GET', path: '/widgets/:id', status: 200, body: { id: 7 } } }));
+  const response = await request.get(base + '/mock/widgets/7', { headers: auth });
+  expect(await response.json()).toEqual({ id: 7 });
+  expect((await request.get(base + '/history', { headers: headers([]) })).status()).toBe(403);
+  await unwrap(await request.delete(base + '/mocks/' + mock.id, { headers: auth }));
+  await page.addInitScript(jwtToken => sessionStorage.setItem('testforge_jwt', jwtToken), token([fixture.projectId]));
+  await page.goto('/projects/' + fixture.projectId + '/execution/automation');
+  await expect(page.getByRole('heading', { name: 'Workflow designer' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'E2E workflow' })).toBeVisible();
 });

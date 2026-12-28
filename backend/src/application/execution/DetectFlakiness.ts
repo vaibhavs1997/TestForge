@@ -1,6 +1,7 @@
 export interface OutcomeRun {
   id: string;
   suiteId?: string | null;
+  suiteSnapshot?: Record<string, unknown> | null;
   executionPlanId?: string;
   status: string;
   createdAt: number;
@@ -9,7 +10,8 @@ export function detectFlakiness(runs: OutcomeRun[], minimum = 3) {
   const groups = new Map<string, OutcomeRun[]>();
   for (const run of runs) {
     if (!['Completed','Failed'].includes(run.status)) continue;
-    const key = run.suiteId ? 'suite:' + run.suiteId : 'plan:' + (run.executionPlanId || '');
+    const workflow = run.suiteSnapshot?.workflow as { id?: string } | undefined;
+    const key = workflow?.id ? 'workflow:' + workflow.id : run.suiteId ? 'suite:' + run.suiteId : 'plan:' + (run.executionPlanId || '');
     if (key === 'plan:') continue;
     groups.set(key, [...(groups.get(key) || []), run]);
   }

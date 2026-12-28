@@ -1,3 +1,4 @@
+import { bindWorkflowRequest, conditionMatches, type WorkflowDefinition, type WorkflowBinding } from '../../domain/workflow/Workflow.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 // ExecutePlan - Execution Engine
 // Executes an existing Execution Plan. Does NOT generate plans or reports.
@@ -149,7 +150,7 @@ export class ExecutePlan {
     };
   }
 
-  private async executeCombinedIsolated(planIds: string[], failureMode: FailureMode = 'StopOnFailure', executionProfileId?: string, suiteId?: string, suiteSnapshot?: Record<string, unknown>, environmentOverrideId?: string, onRunCreated?: (run: ExecutionRunEntity) => Promise<void> | void, existingRunId?: string): Promise<ExecutionRunEntity> {
+  private async executeCombinedIsolated(planIds: string[], failureMode: FailureMode = 'StopOnFailure', executionProfileId?: string, suiteId?: string, suiteSnapshot?: Record<string, unknown>, environmentOverrideId?: string, onRunCreated?: (run: ExecutionRunEntity) => Promise<void> | void, existingRunId?: string, workflow?: WorkflowDefinition): Promise<ExecutionRunEntity> {
     if (planIds.length === 0) throw new Error('No execution plans supplied');
     const lockId = `suite:${suiteId || planIds.join(',')}`;
     if (this.inFlightPlanIds.has(lockId)) throw new Error('An execution is already in progress for this suite.');
@@ -169,14 +170,14 @@ export class ExecutePlan {
         if (!this.loadedProfile) throw new Error(`Execution Profile with id ${executionProfileId} not found`);
         failureMode = this.loadedProfile.failureMode as FailureMode;
       }
-      return await this.executePlan(firstPlan, failureMode, planIds, suiteId, suiteSnapshot, environmentOverrideId, onRunCreated, existingRunId);
+      return await this.executePlan(firstPlan, failureMode, planIds, suiteId, suiteSnapshot, environmentOverrideId, onRunCreated, existingRunId, workflow);
     } finally {
       this.inFlightPlanIds.delete(lockId);
       this.loadedProfile = null;
     }
   }
 
-  private async executePlan(plan: any, failureMode: FailureMode, explicitPlanIds?: string[], suiteId?: string, suiteSnapshot?: Record<string, unknown>, environmentOverrideId?: string, onRunCreated?: (run: ExecutionRunEntity) => Promise<void> | void, existingRunId?: string): Promise<ExecutionRunEntity> {
+  private async executePlan(plan: any, failureMode: FailureMode, explicitPlanIds?: string[], suiteId?: string, suiteSnapshot?: Record<string, unknown>, environmentOverrideId?: string, onRunCreated?: (run: ExecutionRunEntity) => Promise<void> | void, existingRunId?: string, workflow?: WorkflowDefinition): Promise<ExecutionRunEntity> {
     this.assertSameProject(this.loadedProfile, plan.projectId);
     // Legacy execution plans may predate requirementId persistence. Recover it
     // from the referenced design so they remain executable without rewriting data.
@@ -364,7 +365,9 @@ export class ExecutePlan {
       if (selectedPlan) collectPrerequisites(selectedPlan);
     }
     const sortedPlans = (requiredPlanIds.size > 1 ? allPlans.filter((candidate) => requiredPlanIds.has(candidate.id)) : [plan])
-      .sort((a, b) => a.executionOrder - b.executionOrder);
+      .sort((a, b) => workflow
+        ? workflow.nodes.findIndex(node => node.planId === a.id) - workflow.nodes.findIndex(node => node.planId === b.id)
+        : a.executionOrder - b.executionOrder);
     const dependencyGraph = sortedPlans.map((candidate: any) => ({
       executionPlanId: candidate.id,
       prerequisitePlanIds: (candidate.prerequisiteDesignIds || [])
@@ -415,6 +418,16 @@ export class ExecutePlan {
 
     for (const currentPlan of sortedPlans) {
       if (cancellation.signal.aborted) break;
+      const workflowNode = workflow?.nodes.find(node => node.planId === currentPlan.id);
+      if (workflowNode?.when && !conditionMatches(workflowNode.when, context.responses, Object.fromEntries(stepResults.map(result => [result.stepId, result.status])))) {
+        const time = Date.now();
+        stepResults.push({
+          stepId: currentPlan.id, executionOrder: currentPlan.executionOrder, status: 'Skipped',
+          request: { method: '', url: '', headers: {} }, response: null, assertions: [], capturedVariables: {},
+          error: 'Workflow condition was not met', startedAt: time, completedAt: time, validations: [],
+        });
+        continue;
+      }
       const unresolvedPrerequisites = unresolvedPrerequisiteIds.get(currentPlan.id) || [];
       if (unresolvedPrerequisites.length > 0) {
         const blockedResult: ExecutionStepResult = {
@@ -560,11 +573,25 @@ export class ExecutePlan {
       // Each test design owns its complete scenario payload. Keep that
       // payload isolated per step; otherwise rebuilding from the operation's
       // imported sample makes different mutations share one body.
-      const liveRequestPlan = this.withLiveOperationRequestBody(
+      let liveRequestPlan = this.withLiveOperationRequestBody(
         dependencyResolution.plan,
         stepOperation,
         testDesign,
       );
+      if (workflowNode?.bindings.length) {
+        try {
+          liveRequestPlan = { ...liveRequestPlan, requestTemplate: bindWorkflowRequest(liveRequestPlan.requestTemplate || {}, workflowNode.bindings, context.responses) };
+        } catch {
+          const time = Date.now();
+          stepResults.push({
+            stepId: currentPlan.id, executionOrder: currentPlan.executionOrder, status: 'Blocked',
+            request: { method: '', url: '', headers: {} }, response: null, assertions: [], capturedVariables: {},
+            error: 'Workflow response binding could not be resolved', startedAt: time, completedAt: time, validations: [],
+          });
+          failedStepIds.add(currentPlan.id);
+          continue;
+        }
+      }
       // Test designs are the source of truth for a generated scenario's
       // expected HTTP outcome. Plans are persisted separately and may retain
       // an outdated status assertion after a design is regenerated or edited.
@@ -596,6 +623,7 @@ export class ExecutePlan {
         executionEnvironment.executionPolicy?.outboundEgressPolicy,
         executionEnvironment.tier,
         cancellation.signal,
+        workflowNode?.bindings,
       );
       
       // Store resolved test data in step result
@@ -642,7 +670,7 @@ export class ExecutePlan {
     const storedRun = typeof (this.executionRunRepository as any).findById === 'function'
       ? await this.executionRunRepository.findById(persistedRun.id)
       : null;
-    const finalStatus: RunStatus = cancellation.signal.aborted || storedRun?.status === 'Cancelled' ? 'Cancelled' : (summary.failed > 0 || summary.blocked > 0 || summary.skipped > 0 || summary.totalSteps === 0)
+    const finalStatus: RunStatus = cancellation.signal.aborted || storedRun?.status === 'Cancelled' ? 'Cancelled' : (summary.failed > 0 || summary.blocked > 0 || (!workflow && summary.skipped > 0) || summary.totalSteps === 0)
       ? 'Failed'
       : 'Completed';
 
@@ -769,6 +797,7 @@ export class ExecutePlan {
     egressPolicy?: Record<string, unknown>,
     environmentTier?: string,
     cancellationSignal?: AbortSignal,
+    workflowBindings?: WorkflowBinding[],
   ): Promise<ExecutionStepResult> {
     const startedAt = Date.now();
     const stepResult: ExecutionStepResult = {
@@ -861,6 +890,18 @@ export class ExecutePlan {
       }
     }
 
+    // Workflow bindings take precedence over resolved test-data fields.
+    if (workflowBindings?.length) {
+      const bound = bindWorkflowRequest({ body: body ?? {}, queryParams: {} }, workflowBindings, context.responses);
+      body = bound.body;
+      const requestUrl = new URL(url);
+      for (const [key, value] of Object.entries(bound.queryParams)) {
+        if (value !== null && typeof value === 'object') throw new Error('Workflow query bindings must be scalar');
+        requestUrl.searchParams.set(key, String(value));
+      }
+      url = requestUrl.toString();
+    }
+
     stepResult.request = { method, url, headers, body };
     stepResult.executionSnapshot = this.buildExecutionSnapshot(plan, context, { method, url, headers, body }, resolvedValues);
 
@@ -880,6 +921,7 @@ export class ExecutePlan {
       stepResult.validations = outcome.validations;
       stepResult.status = outcome.accepted ? 'Passed' : 'Failed';
       stepResult.error = outcome.error;
+      if (workflowBindings !== undefined && outcome.rawResponse) context.responses[plan.id] = outcome.rawResponse.data;
       if (outcome.accepted) {
         context.responses[plan.id] = outcome.rawResponse.data;
         stepResult.capturedVariables = this.captureRuntimeVariables(plan, outcome.rawResponse, context);
@@ -1002,7 +1044,7 @@ export class ExecutePlan {
   private setPath(target: any, path: string, value: any): void {
     const normalized = path.replace(/^\$\.?/, '').replace(/^\.?/, '');
     const parts = normalized.split(/[.\[\]]/).filter(Boolean);
-    if (parts.length === 0) return;
+    if (parts.length === 0 || parts.some(part => ['__proto__', 'prototype', 'constructor'].includes(part))) return;
     let cursor = target;
     for (let index = 0; index < parts.length - 1; index += 1) {
       const part = parts[index];

@@ -1,8 +1,7 @@
+import { workspaceDirectories, readJsonArray, writeJsonArray } from '../persistence/WorkspaceStore.js';
 // DataSourceMappingRepository - File-based repository implementation
-import * as fs from 'fs';
 import * as path from 'path';
 import { DataSourceMappingEntity } from '../../domain/test-data/DataSourceMappingEntity.js';
-import { readJsonArray, writeJsonArray } from '../persistence/JsonFileStore.js';
 
 function getDataRoot(): string {
   return path.join(process.cwd(), 'data', 'test-data');
@@ -17,15 +16,7 @@ export class DataSourceMappingRepository {
     return path.join(this.getProjectDir(projectId), 'mappings.json');
   }
 
-  private ensureProjectDir(projectId: string): void {
-    const dir = this.getProjectDir(projectId);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-  }
-
   async create(mapping: DataSourceMappingEntity): Promise<DataSourceMappingEntity> {
-    this.ensureProjectDir(mapping.projectId);
     const filePath = this.getMappingsFilePath(mapping.projectId);
     const mappings = await this.readMappings(mapping.projectId);
     mappings.push(mapping);
@@ -34,7 +25,7 @@ export class DataSourceMappingRepository {
   }
 
   async update(id: string, data: Partial<DataSourceMappingEntity>): Promise<DataSourceMappingEntity> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const mappings = await this.readMappings(projectId);
       const index = mappings.findIndex(m => m.id === id);
@@ -50,7 +41,7 @@ export class DataSourceMappingRepository {
   }
 
   async delete(id: string): Promise<void> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const mappings = await this.readMappings(projectId);
       const filtered = mappings.filter(m => m.id !== id);
@@ -63,7 +54,7 @@ export class DataSourceMappingRepository {
   }
 
   async findById(id: string): Promise<DataSourceMappingEntity | null> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const mappings = await this.readMappings(projectId);
       const mapping = mappings.find(m => m.id === id);
@@ -77,7 +68,7 @@ export class DataSourceMappingRepository {
   }
 
   async findByOperation(operationId: string): Promise<DataSourceMappingEntity[]> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     const allMappings: DataSourceMappingEntity[] = [];
     for (const projectId of projectIds) {
       const mappings = await this.readMappings(projectId);
@@ -96,7 +87,7 @@ export class DataSourceMappingRepository {
   }
 
   async existsByField(operationId: string, fieldPath: string): Promise<boolean> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const mappings = await this.readMappings(projectId);
       const exists = mappings.some(m => m.operationId === operationId && m.fieldPath === fieldPath);
@@ -106,21 +97,13 @@ export class DataSourceMappingRepository {
   }
 
   async list(): Promise<DataSourceMappingEntity[]> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     const allMappings: DataSourceMappingEntity[] = [];
     for (const projectId of projectIds) {
       const mappings = await this.readMappings(projectId);
       allMappings.push(...mappings);
     }
     return allMappings;
-  }
-
-  private listProjectIds(): string[] {
-    if (!fs.existsSync(getDataRoot())) return [];
-    return fs.readdirSync(getDataRoot()).filter(name => {
-      const fullPath = path.join(getDataRoot(), name);
-      return fs.statSync(fullPath).isDirectory();
-    });
   }
 
   private async readMappings(projectId: string): Promise<DataSourceMappingEntity[]> {

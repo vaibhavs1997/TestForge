@@ -1,8 +1,7 @@
+import { workspaceDirectories, readJsonArray, writeJsonArray } from '../persistence/WorkspaceStore.js';
 // AnalysisRepository - File-based repository implementation
-import * as fs from 'fs';
 import * as path from 'path';
 import { AnalysisEntity } from '../../domain/analysis/AnalysisEntity.js';
-import { readJsonArray, writeJsonArray } from '../persistence/JsonFileStore.js';
 
 function getDataRoot(): string {
   return path.join(process.cwd(), 'data', 'analysis');
@@ -17,15 +16,7 @@ export class AnalysisRepository {
     return path.join(this.getProjectDir(projectId), 'analysis.json');
   }
 
-  private ensureProjectDir(projectId: string): void {
-    const dir = this.getProjectDir(projectId);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-  }
-
   async create(analysis: AnalysisEntity): Promise<AnalysisEntity> {
-    this.ensureProjectDir(analysis.projectId);
     const filePath = this.getAnalysisFilePath(analysis.projectId);
     const items = await this.readAnalysis(analysis.projectId);
     items.push(analysis);
@@ -34,7 +25,7 @@ export class AnalysisRepository {
   }
 
   async update(id: string, data: Partial<AnalysisEntity>): Promise<AnalysisEntity> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const items = await this.readAnalysis(projectId);
       const index = items.findIndex(a => a.id === id);
@@ -50,7 +41,7 @@ export class AnalysisRepository {
   }
 
   async delete(id: string): Promise<void> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const items = await this.readAnalysis(projectId);
       const filtered = items.filter(a => a.id !== id);
@@ -63,7 +54,7 @@ export class AnalysisRepository {
   }
 
   async findById(id: string): Promise<AnalysisEntity | null> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const items = await this.readAnalysis(projectId);
       const analysis = items.find(a => a.id === id);
@@ -77,21 +68,13 @@ export class AnalysisRepository {
   }
 
   async list(): Promise<AnalysisEntity[]> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     const allItems: AnalysisEntity[] = [];
     for (const projectId of projectIds) {
       const items = await this.readAnalysis(projectId);
       allItems.push(...items);
     }
     return allItems;
-  }
-
-  private listProjectIds(): string[] {
-    if (!fs.existsSync(getDataRoot())) return [];
-    return fs.readdirSync(getDataRoot()).filter(name => {
-      const fullPath = path.join(getDataRoot(), name);
-      return fs.statSync(fullPath).isDirectory();
-    });
   }
 
   private async readAnalysis(projectId: string): Promise<AnalysisEntity[]> {

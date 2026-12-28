@@ -3,11 +3,12 @@ import { existsSync } from 'node:fs';
 import { projectDatabaseConfig } from '../config.js';
 import { PostgresConnection } from '../infrastructure/database/PostgresConnection.js';
 import { acquireRuntimeStorageLock } from '../infrastructure/persistence/RuntimeStorageLock.js';
+import { migrateWorkspaces } from '../infrastructure/persistence/WorkspaceMigration.js';
 import { migrateProjects } from '../infrastructure/project/ProjectMigration.js';
 
 async function main() {
   const args = process.argv.slice(2);
-  if (args.some(arg => !['--apply','--empty'].includes(arg))) throw new Error();
+  if (args.some(arg => !['--apply','--empty','--workspaces'].includes(arg))) throw new Error();
   if (process.env.PERSISTENCE_DRIVER?.trim().toLowerCase() === 'sqlite') {
     console.error('SQLite source migration is unsupported. No changes made.');
     process.exitCode = 1;
@@ -15,7 +16,8 @@ async function main() {
   }
   const release = await acquireRuntimeStorageLock();
   try {
-    if (!existsSync('data/projects/projects.json') && !args.includes('--empty')) {
+    const workspaces = args.includes('--workspaces');
+    if (!workspaces && !existsSync('data/projects/projects.json') && !args.includes('--empty')) {
       console.error('No projects.json found. Use --empty only for a fresh installation.');
       process.exitCode = 1;
       return;
@@ -24,8 +26,9 @@ async function main() {
         existsSync(process.env.DB_PATH || 'data/testforge.db'))) throw new Error();
     const db = new PostgresConnection(projectDatabaseConfig(process.env));
     try {
-      const result = await migrateProjects(db, args.includes('--apply'));
-      console.log('Project registry ' + result.status + ' (' + result.count + ' source records).');
+      const result = workspaces ? await migrateWorkspaces(db, args.includes('--apply'))
+        : await migrateProjects(db, args.includes('--apply'));
+      console.log((workspaces ? 'Workspace data ' : 'Project registry ') + result.status + ' (' + result.count + ' records processed).');
     } finally { await db.close(); }
   } finally { await release(); }
 }

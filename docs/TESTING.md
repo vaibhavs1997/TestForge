@@ -63,4 +63,8 @@ container. The test uses a temporary directory, random credentials and loopback-
 ports. It checks migration rollback and retries, concurrent project allocation,
 ownership preservation, scoped HTTP access, storage lock contention and readiness
 during an interrupted database connection to the project table. CI runs the same
-script after compiling the backend. The normal Playwright run still exercises JSON.
+script after compiling the backend. The smoke test also checks
+workspace upgrade rollback, retries, concurrent entity writes, reload and missing
+table behavior. The normal Playwright run still exercises JSON. Run
+`npm run test:e2e:postgres` separately for the same flows on a temporary PostgreSQL
+16 database with authentication and local development TLS settings.

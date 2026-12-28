@@ -76,6 +76,7 @@ async function bootstrap(): Promise<void> {
 
   if (container.projectDatabase) {
     await checkProjectDatabase(container.projectDatabase, true);
+    await container.workspaceStore.initialize();
   } else if (existsSync('data/projects/postgres-volume-id')) {
     throw new Error('This data volume is bound to PostgreSQL. Refusing to start with a file registry.');
   }
@@ -328,7 +329,7 @@ async function bootstrap(): Promise<void> {
   app.use('/api', createBackupRoutes(backupService));
 
   // Initialize Webhook module
-  registerWebhookModule(app);
+  registerWebhookModule(app, container.workspaceStore);
 
   // ── 404 Not Found Handler ───────────────────────────────────────────────────
   // Must be before error handler middleware

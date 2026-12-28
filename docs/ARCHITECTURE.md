@@ -52,12 +52,14 @@ HTTP route -> controller/interface -> application service/use case -> domain con
 
 The default repository set is file-based JSON under `backend/data`, with per-file locking. Selected modules use SQLite (`DB_PATH`), and some services are in-memory. MongoDB is used for enterprise user accounts when `MONGODB_URI` is configured. Optional RAG uses `RAG_DATABASE_URL` PostgreSQL with pgvector migrations and optional Ollama embeddings; it is separate from primary application persistence.
 
-The opt-in `postgres` driver replaces the project registry only. See
-[PostgreSQL projects](POSTGRES_PROJECTS.md) for the offline binding and migration.
-The registry and RAG pools are independent. Project identifiers are retired on deletion
-and file cleanup follows the database commit. Other module storage remains unchanged.
+The opt-in `postgres` driver uses a [project registry](POSTGRES_PROJECTS.md)
+at version 1. [Version 2](POSTGRES_WORKSPACES.md) adds ordered JSONB workspace
+records and persistent entities. Each repository call reuses the active transaction
+for nested operations. Writers acquire a shared advisory lock key to serialize
+read-modify-write operations. The registry and RAG pools are independent.
+Project deletion cascades to workspace records and retires the identifier.
 
-The scheduler and durable job worker start during bootstrap. The activity stream hub is also process-local. Jobs, schedules, audit records, and local secrets depend on the persistent application data volume in the documented single-node topology. Graceful shutdown stops these services and closes Mongo/Postgres connections.
+The scheduler and durable job worker start during bootstrap. The activity stream hub is also process-local. Jobs, scheduler leases, audit records, and local secrets depend on the persistent application data volume in the documented single-node topology. Graceful shutdown stops these services and closes Mongo/Postgres connections.
 
 Production/staging currently support an explicitly single-node JSON deployment (`TESTFORGE_ALLOW_SINGLE_NODE_JSON=true`). Distributed mode and replica counts other than one are rejected for every driver and the current JSON repository set is not a multi-instance architecture; database-backed repositories/job/lease adapters are required before HA.
 

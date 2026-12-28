@@ -71,7 +71,7 @@ export async function migrateProjects(db: PostgresConnection, apply = false) {
     const current = await client.query('SELECT version,volume_id,source_hash FROM testforge.project_registry');
     if (current.rows.length) {
       const saved = current.rows[0];
-      if (!bound || saved.version !== 1 || saved.volume_id !== volume || saved.source_hash !== hash) {
+      if (!bound || ![1,2].includes(saved.version) || saved.volume_id !== volume || saved.source_hash !== hash) {
         throw new Error('Registry already bound to a different volume or source.');
       }
       return { count: rows.length, status: 'already applied' };
@@ -92,7 +92,10 @@ export async function checkProjectDatabase(db: PostgresConnection, startup = fal
   try {
     const volume = readFileSync(marker, 'utf8').trim();
     const result = await db.query(`SELECT source_hash FROM testforge.project_registry
-      WHERE version=1 AND volume_id=$1
+      WHERE version IN (1,2) AND volume_id=$1
+      AND (version=1 OR (to_regclass('testforge.workspace_records') IS NOT NULL
+        AND has_table_privilege(to_regclass('testforge.workspace_records'),'SELECT')
+        AND has_table_privilege(to_regclass('testforge.workspace_entities'),'SELECT')))
       AND has_table_privilege('testforge.projects','SELECT')
       AND has_table_privilege('testforge.retired_projects','SELECT')`, [volume]);
     if (!result.rows.length || (startup && source().hash !== result.rows[0].source_hash)) throw new Error();

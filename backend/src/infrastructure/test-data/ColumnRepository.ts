@@ -1,8 +1,7 @@
+import { workspaceDirectories, readJsonArray, updateJsonArray } from '../persistence/WorkspaceStore.js';
 // ColumnRepository - File-based repository implementation
-import * as fs from 'fs';
 import * as path from 'path';
 import { ColumnEntity } from '../../domain/test-data/ColumnEntity.js';
-import { readJsonArray, updateJsonArray } from '../persistence/JsonFileStore.js';
 
 function getDataRoot(): string {
   return path.join(process.cwd(), 'data', 'test-data');
@@ -17,15 +16,7 @@ export class ColumnRepository {
     return path.join(this.getProjectDir(projectId), 'columns.json');
   }
 
-  private ensureProjectDir(projectId: string): void {
-    const dir = this.getProjectDir(projectId);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-  }
-
   async create(column: ColumnEntity): Promise<ColumnEntity> {
-    this.ensureProjectDir(column.datasetId.split('-')[0] || '1');
     const projectId = column.datasetId.split('-')[0] || '1';
     const filePath = this.getColumnsFilePath(projectId);
     await updateJsonArray<ColumnEntity>(filePath, [], current => [...current, column]);
@@ -33,7 +24,7 @@ export class ColumnRepository {
   }
 
   async update(id: string, data: Partial<ColumnEntity>): Promise<ColumnEntity> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const columns = await this.readColumns(projectId);
       const index = columns.findIndex(c => c.id === id);
@@ -51,7 +42,7 @@ export class ColumnRepository {
   }
 
   async delete(id: string): Promise<void> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const columns = await this.readColumns(projectId);
       const filtered = columns.filter(c => c.id !== id);
@@ -64,7 +55,7 @@ export class ColumnRepository {
   }
 
   async findById(id: string): Promise<ColumnEntity | null> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const columns = await this.readColumns(projectId);
       const column = columns.find(c => c.id === id);
@@ -85,21 +76,13 @@ export class ColumnRepository {
   }
 
   async list(): Promise<ColumnEntity[]> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     const allColumns: ColumnEntity[] = [];
     for (const projectId of projectIds) {
       const columns = await this.readColumns(projectId);
       allColumns.push(...columns);
     }
     return allColumns;
-  }
-
-  private listProjectIds(): string[] {
-    if (!fs.existsSync(getDataRoot())) return [];
-    return fs.readdirSync(getDataRoot()).filter(name => {
-      const fullPath = path.join(getDataRoot(), name);
-      return fs.statSync(fullPath).isDirectory();
-    });
   }
 
   private async readColumns(projectId: string): Promise<ColumnEntity[]> {

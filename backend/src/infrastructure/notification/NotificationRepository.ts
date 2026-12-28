@@ -1,3 +1,4 @@
+import type { StoredEntity } from '../persistence/WorkspaceStore.js';
 // NotificationRepository - Infrastructure implementation for Notification Module
 // Uses in-memory storage. Can be swapped for DB implementation.
 
@@ -6,6 +7,14 @@ import type { NotificationRepository } from '../../domain/notification/index.js'
 
 export class InMemoryNotificationRepository implements NotificationRepository {
   private notifications: Map<string, NotificationEntity> = new Map();
+
+  storedEntities(): StoredEntity[] {
+    return Array.from(this.notifications.values(), entity => ({ slot: 'notifications', entity }));
+  }
+
+  async restoreEntities(rows: StoredEntity[]) {
+    for (const row of rows) await this.create(row.entity as NotificationEntity);
+  }
 
   async create(notification: NotificationEntity): Promise<NotificationEntity> {
     this.notifications.set(notification.id, notification);

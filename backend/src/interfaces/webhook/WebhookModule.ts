@@ -1,10 +1,11 @@
+import { WorkspaceStore } from '../../infrastructure/persistence/WorkspaceStore.js';
 import type { Express } from 'express';
 import { JsonWebhookRepository } from '../../infrastructure/webhook/JsonWebhookRepository.js';
 import { CreateWebhook, DeleteWebhook, GetWebhook, ListWebhooks, TriggerWebhooks, UpdateWebhook } from '../../application/webhook/WebhookUseCases.js';
 import { createWebhookRoutes } from './WebhookRoutes.js';
 
-export function registerWebhookModule(app: Express): TriggerWebhooks {
-  const webhookRepository = new JsonWebhookRepository();
+export function registerWebhookModule(app: Express, store = new WorkspaceStore()): TriggerWebhooks {
+  const webhookRepository = store.bind(new JsonWebhookRepository());
   const useCases = {
     list: new ListWebhooks(webhookRepository),
     get: new GetWebhook(webhookRepository),

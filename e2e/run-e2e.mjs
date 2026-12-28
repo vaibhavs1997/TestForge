@@ -1,5 +1,6 @@
 import { createServer } from 'node:net';
-import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
@@ -9,6 +10,27 @@ const root = resolve(import.meta.dirname, '..');
 const dataRoot = mkdtempSync(join(tmpdir(), 'testforge-e2e-'));
 const environment = { ...process.env, TESTFORGE_E2E_MANAGED: 'true', TESTFORGE_E2E_DATA_ROOT: dataRoot };
 const servers = [];
+const args = process.argv.slice(2);
+const postgres = args[0] === '--postgres';
+if (postgres) args.shift();
+let containerId;
+async function database() {
+  const password = randomBytes(32).toString('hex');
+  const docker = (...params) => execFileSync('docker', params, { encoding: 'utf8', windowsHide: true,
+    env: { ...process.env, POSTGRES_PASSWORD: password }, stdio: ['ignore','pipe','pipe'] }).trim();
+  containerId = docker('run', '--rm', '-d', '-e', 'POSTGRES_PASSWORD', '-p', '127.0.0.1::5432',
+    '--tmpfs', '/var/lib/postgresql/data', 'postgres:16-alpine');
+  const port = docker('port', containerId, '5432/tcp').split(':').pop();
+  for (let i = 0; i < 80; i++) {
+    try {
+      docker('exec', containerId, 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres');
+      return { NODE_ENV: 'development', TESTFORGE_PROJECT_DATABASE_TLS: 'false',
+        TESTFORGE_PROJECT_DATABASE_URL: 'postgresql://postgres:' + password + '@127.0.0.1:' + port + '/postgres',
+        TESTFORGE_E2E_POSTGRES: 'true' };
+    } catch { await new Promise(resolve => setTimeout(resolve, 250)); }
+  }
+  throw new Error('Temporary PostgreSQL failed to start');
+}
 let diagnostic = '';
 function start(args, cwd = root, env = {}) {
   const child = spawn(process.execPath, args, { cwd, env: {...environment,...env}, stdio:['ignore','pipe','pipe'], windowsHide:true });
@@ -43,18 +65,19 @@ try {
   })));
   const fixture = start([join(root,'e2e/fixture-api-server.mjs')]);
   const backend = start([join(root,'e2e/backend-server.mjs')], root, {
-    NODE_ENV:'production', PORT:'3100', CORS_ORIGIN:'http://127.0.0.1:3101', RATE_LIMIT_ENABLED:'false',
+    ...postgres ? await database() : { NODE_ENV: 'production', TESTFORGE_E2E_POSTGRES: 'false' }, PORT:'3100', CORS_ORIGIN:'http://127.0.0.1:3101', RATE_LIMIT_ENABLED:'false',
     TESTFORGE_JWT_SECRET:'e2e-only-jwt-secret-not-for-production',
     TESTFORGE_SECRET_STORE_KEY:'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=',
     TESTFORGE_ALLOW_SINGLE_NODE_JSON:'true', AI_ENABLED:'false',RAG_ENABLED:'false',EMBEDDING_ENABLED:'false',
   });
   const frontend = start([join(root,'node_modules/vite/bin/vite.js'),'preview','--host','127.0.0.1','--port','3101'], join(root,'frontend'), { TESTFORGE_E2E_BACKEND_URL:'http://127.0.0.1:3100' });
   await Promise.all([ready(3100,backend),ready(3101,frontend),ready(3102,fixture)]);
-  const runner = spawn(process.execPath,[join(dirname(require.resolve('playwright/package.json')),'cli.js'),'test',...process.argv.slice(2)], { cwd:root, env:environment, stdio:'inherit',windowsHide:true });
+  const runner = spawn(process.execPath,[join(dirname(require.resolve('playwright/package.json')),'cli.js'),'test',...args], { cwd:root, env:environment, stdio:'inherit',windowsHide:true });
   process.exitCode = await new Promise((resolve,reject) => {runner.once('exit',code=>resolve(code ?? 1));runner.once('error',reject);});
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);
   process.exitCode = 1;
 } finally {
   await Promise.all(servers.map(stop));
+  if (containerId) execFileSync('docker', ['rm', '-f', containerId], { windowsHide: true });
 }

@@ -8,6 +8,12 @@ import { join, resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { createServer } from 'node:net';
 import assert from 'node:assert/strict';
+import { WorkspaceStore, readJsonArray } from '../backend/dist/infrastructure/persistence/WorkspaceStore.js';
+import { InMemoryPluginRepository } from '../backend/dist/infrastructure/plugin/PluginRepository.js';
+import { PromptRepository } from '../backend/dist/infrastructure/prompt/PromptRepository.js';
+import { InMemoryNotificationRepository } from '../backend/dist/infrastructure/notification/NotificationRepository.js';
+import { InMemoryVersionRepository } from '../backend/dist/infrastructure/versioning/VersionRepository.js';
+import { RelationshipRepository } from '../backend/dist/infrastructure/test-data/RelationshipRepository.js';
 import jwt from 'jsonwebtoken';
 import { PostgresConnection } from '../backend/dist/infrastructure/database/PostgresConnection.js';
 import { PostgresProjectRepository } from '../backend/dist/infrastructure/project/PostgresProjectRepository.js';
@@ -99,6 +105,60 @@ try {
   assert.match(migrate('--apply').stdout, /already applied/);
   assert.equal((await repo.findById(project.id)).name, 'Updated');
 
+  const file = 'data/test-data/P_01/datasets.json';
+  const dataset = { id: 'abc-xyz', projectId: project.id, name: 'Fixture' };
+  mkdirSync('data/test-data/P_01', { recursive: true });
+  mkdirSync('data/test-data/abc');
+  writeFileSync(file, JSON.stringify([dataset]));
+  const columns = 'data/test-data/abc/columns.json';
+  writeFileSync(columns, JSON.stringify([{ id: 'col', datasetId: 'abc-missing' }]));
+  const workspaceTable = async () => (await db.query("SELECT to_regclass('testforge.workspace_records') AS name")).rows[0].name;
+  assert.equal(migrate('--workspaces', '--apply').status, 1);
+  assert.equal(await workspaceTable(), null);
+  writeFileSync(columns, JSON.stringify([{ id: 'col', datasetId: dataset.id }]));
+  assert.equal(migrate('--workspaces').status, 0);
+  assert.equal(await workspaceTable(), null);
+  assert.equal(migrate('--workspaces', '--apply').status, 0);
+  assert.match(migrate('--workspaces', '--apply').stdout, /already applied/);
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), [dataset]);
+  writeFileSync(file, '[]');
+  const store = new WorkspaceStore(db);
+  await store.initialize();
+  assert.deepEqual(await store.run(() => readJsonArray(file)), [dataset]);
+  assert.equal((await store.run(() => readJsonArray(columns)))[0].datasetId, dataset.id);
+  const plugins = store.entities('plugins', () => new InMemoryPluginRepository());
+  const plugin = id => ({ id, projectId: project.id, enabled: true });
+  await Promise.all(created.map(({ id }) => plugins.create(plugin(id))));
+  await assert.rejects(store.run(async () => {
+    await plugins.create(plugin('rollback'));
+    throw new Error('Force rollback');
+  }));
+  const fresh = new WorkspaceStore(db);
+  await fresh.initialize();
+  const restored = fresh.entities('plugins', () => new InMemoryPluginRepository());
+  assert.equal((await restored.list()).length, created.length);
+  assert.equal(await restored.findById('rollback'), null);
+  assert.deepEqual(await restored.findById(created[0].id), plugin(created[0].id));
+
+  const owner = created[1].id;
+  for (const [name, factory, method] of [
+    ['prompts', () => new PromptRepository(), 'createPrompt'],
+    ['notifications', () => new InMemoryNotificationRepository(), 'create'],
+    ['versions', () => new InMemoryVersionRepository(), 'create'],
+    ['relationships', () => new RelationshipRepository(), 'create'],
+  ]) {
+    const item = await store.entities(name, factory)[method]({
+      id: name, projectId: owner, entityType: 'suite', entityId: 'sample',
+      parentDatasetId: 'parent', childDatasetId: 'child', enabled: true,
+    });
+    const reloaded = await fresh.entities(name, factory).findById(item.id);
+    assert.equal(reloaded.projectId, owner);
+    assert.equal(reloaded.id, item.id);
+  }
+  await repo.delete(owner);
+  assert.equal((await db.query('SELECT id FROM testforge.workspace_entities WHERE project_id=$1', [owner])).rows.length, 0);
+  assert.equal((await restored.list()).length, created.length);
+
   const origin = 'http://127.0.0.1:' + httpPort;
   const headers = projects => ({ Authorization: 'Bearer ' + jwt.sign({ sub: 'smoke', projects }, env.TESTFORGE_JWT_SECRET) });
   server = spawn(process.execPath, [join(dist, 'index.js')], { env, stdio: 'ignore', windowsHide: true });
@@ -110,6 +170,10 @@ try {
   assert.equal(allowed.status, 200);
   assert.equal((await allowed.json()).data.name, 'Updated');
   assert.equal(migrate('--apply').status, 1);
+  await db.query('ALTER TABLE testforge.workspace_records RENAME TO offline');
+  assert.equal((await fetch(origin + '/ready')).status, 503);
+  await assert.rejects(store.run(() => readJsonArray(file)), /unavailable/);
+  await db.query('ALTER TABLE testforge.offline RENAME TO workspace_records');
   await db.query('ALTER TABLE testforge.projects RENAME TO unavailable');
   assert.equal((await fetch(origin + '/ready')).status, 503);
   await db.query('ALTER TABLE testforge.unavailable RENAME TO projects');

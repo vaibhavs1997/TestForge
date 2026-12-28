@@ -1,8 +1,7 @@
+import { workspaceDirectories, readJsonArray, writeJsonArray } from '../persistence/WorkspaceStore.js';
 // PopulationProfileRepository - File-based repository implementation
-import * as fs from 'fs';
 import * as path from 'path';
 import { PopulationProfileEntity } from '../../domain/test-data/PopulationProfileEntity.js';
-import { readJsonArray, writeJsonArray } from '../persistence/JsonFileStore.js';
 
 function getDataRoot(): string {
   return path.join(process.cwd(), 'data', 'test-data');
@@ -17,16 +16,8 @@ export class PopulationProfileRepository {
     return path.join(this.getProjectDir(projectId), 'profiles.json');
   }
 
-  private ensureProjectDir(projectId: string): void {
-    const dir = this.getProjectDir(projectId);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-  }
-
   async create(profile: PopulationProfileEntity): Promise<PopulationProfileEntity> {
     const projectId = profile.datasetId.split('-')[0] || '1';
-    this.ensureProjectDir(projectId);
     const filePath = this.getProfilesFilePath(projectId);
     const profiles = await this.readProfiles(projectId);
     profiles.push(profile);
@@ -35,7 +26,7 @@ export class PopulationProfileRepository {
   }
 
   async update(id: string, data: Partial<PopulationProfileEntity>): Promise<PopulationProfileEntity> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const profiles = await this.readProfiles(projectId);
       const index = profiles.findIndex(p => p.id === id);
@@ -51,7 +42,7 @@ export class PopulationProfileRepository {
   }
 
   async delete(id: string): Promise<void> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const profiles = await this.readProfiles(projectId);
       const filtered = profiles.filter(p => p.id !== id);
@@ -64,7 +55,7 @@ export class PopulationProfileRepository {
   }
 
   async findById(id: string): Promise<PopulationProfileEntity | null> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const profiles = await this.readProfiles(projectId);
       const profile = profiles.find(p => p.id === id);
@@ -80,7 +71,7 @@ export class PopulationProfileRepository {
   }
 
   async findByColumn(columnId: string): Promise<PopulationProfileEntity | null> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const profiles = await this.readProfiles(projectId);
       const profile = profiles.find(p => p.columnId === columnId);
@@ -90,21 +81,13 @@ export class PopulationProfileRepository {
   }
 
   async list(): Promise<PopulationProfileEntity[]> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     const allProfiles: PopulationProfileEntity[] = [];
     for (const projectId of projectIds) {
       const profiles = await this.readProfiles(projectId);
       allProfiles.push(...profiles);
     }
     return allProfiles;
-  }
-
-  private listProjectIds(): string[] {
-    if (!fs.existsSync(getDataRoot())) return [];
-    return fs.readdirSync(getDataRoot()).filter(name => {
-      const fullPath = path.join(getDataRoot(), name);
-      return fs.statSync(fullPath).isDirectory();
-    });
   }
 
   private async readProfiles(projectId: string): Promise<PopulationProfileEntity[]> {

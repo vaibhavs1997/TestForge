@@ -113,12 +113,13 @@ staging stack, check authenticated access and persistence across a restart, and
 remove the disposable stack. See [Phase 1 verification](docs/PHASE1.md) for
 the test scope and limitations.
 
-### PostgreSQL project registry
+### PostgreSQL application storage
 
-The optional [project registry migration](docs/POSTGRES_PROJECTS.md) is the first
-Phase 2 increment. Run `npm run smoke:postgres` with Docker to test a disposable
-PostgreSQL 16 instance. Existing installations continue using their configured driver.
-The knowledge database has separate settings.
+Start with the [project registry](docs/POSTGRES_PROJECTS.md), then optionally
+[upgrade workspace storage](docs/POSTGRES_WORKSPACES.md). Existing installations
+keep their configured driver and storage version until explicitly migrated.
+Run `npm run smoke:postgres` and `npm run test:e2e:postgres` with Docker to
+verify PostgreSQL 16 on disposable data. The knowledge database has separate settings.
 
 ### Local PostgreSQL + pgvector
 

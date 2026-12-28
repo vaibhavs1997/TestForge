@@ -1,9 +1,8 @@
+import { workspaceDirectories, readJsonArray, writeJsonArray } from '../persistence/WorkspaceStore.js';
 // KnowledgeFlowRepository - File-based repository implementation
-import * as fs from 'fs';
 import * as path from 'path';
 import { KnowledgeFlowEntity } from '../../domain/knowledge/KnowledgeFlowEntity.js';
 import { VersionService } from '../../application/versioning/VersionService.js';
-import { readJsonArray, writeJsonArray } from '../persistence/JsonFileStore.js';
 
 function getDataRoot(): string {
   return path.join(process.cwd(), 'data', 'knowledge');
@@ -19,15 +18,7 @@ export class KnowledgeFlowRepository {
     return path.join(this.getProjectDir(projectId), 'flows.json');
   }
 
-  private ensureProjectDir(projectId: string): void {
-    const dir = this.getProjectDir(projectId);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-  }
-
   async create(flow: KnowledgeFlowEntity): Promise<KnowledgeFlowEntity> {
-    this.ensureProjectDir(flow.projectId);
     const filePath = this.getFlowsFilePath(flow.projectId);
     const flows = await this.readFlows(flow.projectId);
     flows.push(flow);
@@ -36,7 +27,7 @@ export class KnowledgeFlowRepository {
   }
 
   async update(id: string, data: Partial<KnowledgeFlowEntity>): Promise<KnowledgeFlowEntity> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const flows = await this.readFlows(projectId);
       const index = flows.findIndex(f => f.id === id);
@@ -52,7 +43,7 @@ export class KnowledgeFlowRepository {
   }
 
   async delete(id: string): Promise<void> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const flows = await this.readFlows(projectId);
       const filtered = flows.filter(f => f.id !== id);
@@ -65,7 +56,7 @@ export class KnowledgeFlowRepository {
   }
 
   async findById(id: string): Promise<KnowledgeFlowEntity | null> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const flows = await this.readFlows(projectId);
       const flow = flows.find(f => f.id === id);
@@ -84,21 +75,13 @@ export class KnowledgeFlowRepository {
   }
 
   async list(): Promise<KnowledgeFlowEntity[]> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     const allFlows: KnowledgeFlowEntity[] = [];
     for (const projectId of projectIds) {
       const flows = await this.readFlows(projectId);
       allFlows.push(...flows);
     }
     return allFlows;
-  }
-
-  private listProjectIds(): string[] {
-    if (!fs.existsSync(getDataRoot())) return [];
-    return fs.readdirSync(getDataRoot()).filter(name => {
-      const fullPath = path.join(getDataRoot(), name);
-      return fs.statSync(fullPath).isDirectory();
-    });
   }
 
   private async readFlows(projectId: string): Promise<KnowledgeFlowEntity[]> {

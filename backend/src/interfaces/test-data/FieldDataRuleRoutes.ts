@@ -2,17 +2,12 @@ import { Router } from 'express';
 import { container } from '../../application/ApplicationContainer.js';
 import { asyncHandler } from '../middleware/AsyncHandler.js';
 import { createSuccessResponse } from '../../shared/ApiResponse.js';
-import * as fs from 'node:fs';
-import * as path from 'node:path';
 import type { CanonicalContractInput } from '../../application/test-data/FieldDataAnalyzer.js';
 import { FieldDataRuleReconciliationService } from '../../application/test-data/FieldDataRuleReconciliationService.js';
 import { FieldDataResolutionService } from '../../application/test-data/FieldDataResolutionService.js';
 import { ExecutionDataPreviewService } from '../../application/test-data/ExecutionDataPreviewService.js';
 
 const router = Router();
-const snapshotFile = (projectId: string) => path.join(process.cwd(), 'data', 'test-data', projectId, 'canonical-field-analysis.json');
-const loadSnapshot = (projectId: string): CanonicalContractInput[] => { try { return JSON.parse(fs.readFileSync(snapshotFile(projectId), 'utf8')).inputs || []; } catch { return []; } };
-const saveSnapshot = (projectId: string, inputs: CanonicalContractInput[]) => { const file = snapshotFile(projectId); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify({ inputs, analyzedAt: Date.now() }, null, 2)); };
 const canonicalInputs = async (projectId: string): Promise<CanonicalContractInput[]> => (await container.apiOperationRepository.findByProject(projectId)).flatMap((operation) => {
   const source = (operation.sourceOperation || {}) as any;
   const body = operation.sampleRequestBody || {};
@@ -90,7 +85,7 @@ router.post('/projects/:projectId/field-data-rules/:ruleId/accept', asyncHandler
 router.post('/projects/:projectId/field-data-rules/:ruleId/review-required', asyncHandler(async (req, res) => res.json(createSuccessResponse(await container.manageFieldDataRules.markReviewRequired(req.params.ruleId)))));
 router.delete('/projects/:projectId/field-data-rules', asyncHandler(async (req, res) => { const deleted = await container.fieldDataRuleRepository.deleteByProject(req.params.projectId); res.json(createSuccessResponse({ deleted })); }));
 router.get('/projects/:projectId/field-data-analysis', asyncHandler(async (req, res) => { const rules = await container.manageFieldDataRules.listByProject(req.params.projectId); const summary = { totalInputs: rules.length, ready: rules.filter((r) => r.status === 'ACCEPTED' && r.valueStrategy !== 'LINKED_RESPONSE').length, existingRulesReused: rules.filter((r) => r.status === 'ACCEPTED').length, generatedSuggestions: rules.filter((r) => r.status === 'ACCEPTED' && r.valueStrategy === 'GENERATE').length, runtimeLinkSuggestions: rules.filter((r) => r.valueStrategy === 'LINKED_RESPONSE').length, optionalAutoHandled: rules.filter((r) => !r.required && r.optionalFieldPolicy === 'OMIT').length, reviewRequired: rules.filter((r) => r.status === 'REVIEW_REQUIRED' || r.status === 'SUGGESTED').length, unresolved: rules.filter((r) => r.status === 'UNRESOLVED').length }; res.json(createSuccessResponse({ summary, suggestions: rules.filter((r) => r.status !== 'ACCEPTED') })); }));
-router.post('/projects/:projectId/field-data-analysis/reanalyze', asyncHandler(async (req, res) => { const projectId = req.params.projectId; const rules = await container.manageFieldDataRules.listByProject(projectId); const current = await canonicalInputs(projectId); const previous = loadSnapshot(projectId); const analysis = container.fieldDataAnalyzer.analyze(current, rules, [], previous); const reconciliation = new FieldDataRuleReconciliationService().reconcile(current, previous, rules); for (const detail of reconciliation.details.filter((item) => ['MATERIAL_CHANGE', 'BREAKING_CHANGE'].includes(item.status) && item.ruleId)) await container.manageFieldDataRules.markReviewRequired(detail.ruleId!);
+router.post('/projects/:projectId/field-data-analysis/reanalyze', asyncHandler(async (req, res) => { const projectId = req.params.projectId; const rules = await container.manageFieldDataRules.listByProject(projectId); const current = await canonicalInputs(projectId); const previous = await container.fieldDataRuleRepository.loadSnapshot(projectId); const analysis = container.fieldDataAnalyzer.analyze(current, rules, [], previous); const reconciliation = new FieldDataRuleReconciliationService().reconcile(current, previous, rules); for (const detail of reconciliation.details.filter((item) => ['MATERIAL_CHANGE', 'BREAKING_CHANGE'].includes(item.status) && item.ruleId)) await container.manageFieldDataRules.markReviewRequired(detail.ruleId!);
   const existingKeys = new Set(rules.map((rule) => `${rule.input.operationId}|${rule.input.location}|${rule.input.path}`));
   for (const suggestion of analysis.suggestions.filter((item) => !item.reusedExistingRule)) {
     const key = `${suggestion.input.operationId}|${suggestion.input.location}|${suggestion.input.path}`;
@@ -99,7 +94,7 @@ router.post('/projects/:projectId/field-data-analysis/reanalyze', asyncHandler(a
     await container.manageFieldDataRules.create({ projectId, input: suggestion.input, semanticType: suggestion.semanticType, required: contractInput?.required ?? true, valueStrategy: suggestion.strategy, changeScope: suggestion.scope, lifecycle: suggestion.lifecycle, optionalFieldPolicy: suggestion.optionalFieldPolicy, sourceReference: (suggestion.sourceReference as any) || null, status: suggestion.status === 'AUTO_ACCEPTABLE' ? 'ACCEPTED' : suggestion.status === 'UNRESOLVED' ? 'UNRESOLVED' : 'REVIEW_REQUIRED', reviewMetadata: { reason: suggestion.rationale.join(' ') } });
     existingKeys.add(key);
   }
-  saveSnapshot(projectId, current); res.json(createSuccessResponse({ ...reconciliation.summary, details: reconciliation.details, suggestions: analysis.suggestions.filter((item) => !item.reusedExistingRule), analysis: analysis.summary })); }));
+  await container.fieldDataRuleRepository.saveSnapshot(projectId, current); res.json(createSuccessResponse({ ...reconciliation.summary, details: reconciliation.details, suggestions: analysis.suggestions.filter((item) => !item.reusedExistingRule), analysis: analysis.summary })); }));
 router.get('/projects/:projectId/runtime-links', asyncHandler(async (req, res) => { const rules = await container.manageFieldDataRules.listByProject(req.params.projectId); res.json(createSuccessResponse(rules.filter((r) => r.valueStrategy === 'LINKED_RESPONSE'))); }));
 router.post('/projects/:projectId/operations/:operationId/field-data-rule', asyncHandler(async (req, res) => {
   const operation = await container.apiOperationRepository.findById(req.params.operationId);

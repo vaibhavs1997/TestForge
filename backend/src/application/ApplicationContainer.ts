@@ -77,6 +77,7 @@ import { EnvironmentModule } from './environment/EnvironmentModule.js';
 import { ActivityStreamHub } from './realtime/ActivityStreamHub.js';
 import { AuthService } from './auth/AuthService.js';
 import { createAuditLogRepository } from '../infrastructure/persistence/createAuditLogRepository.js';
+import { WorkspaceStore } from '../infrastructure/persistence/WorkspaceStore.js';
 import { createProjectRepository } from '../infrastructure/persistence/createProjectRepository.js';
 import { persistenceDriverFor, projectDatabaseConfig } from '../config.js';
 import { PostgresConnection } from '../infrastructure/database/PostgresConnection.js';
@@ -127,6 +128,7 @@ export class ApplicationContainer {
 
   private readonly dbPath = process.env.DB_PATH || './data/testforge.db';
 
+  readonly workspaceStore = new WorkspaceStore(this.projectDatabase);
   readonly projectRepository = createProjectRepository(this.persistenceDriver, this.dbPath, this.projectDatabase);
 
   // ─── EventBus ──────────────────────────────────────────
@@ -134,33 +136,33 @@ export class ApplicationContainer {
   readonly eventPublisher = new EventPublisher(this.eventBus);
 
   // ─── Repositories ──────────────────────────────────────
-  readonly apiServiceRepository = new ApiServiceRepository();
-  readonly apiOperationRepository = new ApiOperationRepository();
-  readonly environmentRepository = new EnvironmentRepository();
-  readonly datasetRepository = new DatasetRepository();
-  readonly columnRepository = new ColumnRepository();
-  readonly relationshipRepository = new RelationshipRepository();
-  readonly datasetRowRepository = new DatasetRowRepository();
-  readonly dataSourceMappingRepository = new DataSourceMappingRepository();
-  readonly fieldDataRuleRepository = new FieldDataRuleRepository();
+  readonly apiServiceRepository = this.workspaceStore.bind(new ApiServiceRepository());
+  readonly apiOperationRepository = this.workspaceStore.bind(new ApiOperationRepository());
+  readonly environmentRepository = this.workspaceStore.bind(new EnvironmentRepository());
+  readonly datasetRepository = this.workspaceStore.bind(new DatasetRepository());
+  readonly columnRepository = this.workspaceStore.bind(new ColumnRepository());
+  readonly relationshipRepository = this.workspaceStore.entities('relationships', () => new RelationshipRepository());
+  readonly datasetRowRepository = this.workspaceStore.bind(new DatasetRowRepository());
+  readonly dataSourceMappingRepository = this.workspaceStore.bind(new DataSourceMappingRepository());
+  readonly fieldDataRuleRepository = this.workspaceStore.bind(new FieldDataRuleRepository());
   readonly manageFieldDataRules = new ManageFieldDataRules(this.fieldDataRuleRepository);
   readonly fieldDataAnalyzer = new FieldDataAnalyzer();
-  readonly populationProfileRepository = new PopulationProfileRepository();
-  readonly knowledgeFlowRepository = new KnowledgeFlowRepository();
-  readonly businessRuleRepository = new BusinessRuleRepository();
-  readonly runtimeVariableRepository = new RuntimeVariableRepository();
-  readonly dependencyRepository = new DependencyRepository();
-  readonly documentationRepository = new DocumentationRepository();
-  readonly analysisRepository = new AnalysisRepository();
-  readonly testStrategyRepository = new TestStrategyRepository(this.eventPublisher);
-  readonly testDesignRepository = new TestDesignRepository(this.eventPublisher);
-  readonly executionPlanRepository = new ExecutionPlanRepository(this.eventPublisher);
-  readonly reportRepository = new ReportRepository();
-  readonly assertionRepository = new AssertionRepository(this.eventPublisher);
-  readonly testSuiteRepository = new TestSuiteRepository();
-  readonly executionProfileRepository = new ExecutionProfileRepository();
-  readonly executionRunRepository = new ExecutionRunRepository();
-  readonly scheduleRepository = new ScheduleRepository();
+  readonly populationProfileRepository = this.workspaceStore.bind(new PopulationProfileRepository());
+  readonly knowledgeFlowRepository = this.workspaceStore.bind(new KnowledgeFlowRepository());
+  readonly businessRuleRepository = this.workspaceStore.bind(new BusinessRuleRepository());
+  readonly runtimeVariableRepository = this.workspaceStore.bind(new RuntimeVariableRepository());
+  readonly dependencyRepository = this.workspaceStore.bind(new DependencyRepository());
+  readonly documentationRepository = this.workspaceStore.bind(new DocumentationRepository());
+  readonly analysisRepository = this.workspaceStore.bind(new AnalysisRepository());
+  readonly testStrategyRepository = this.workspaceStore.bind(new TestStrategyRepository(this.eventPublisher));
+  readonly testDesignRepository = this.workspaceStore.bind(new TestDesignRepository(this.eventPublisher));
+  readonly executionPlanRepository = this.workspaceStore.bind(new ExecutionPlanRepository(this.eventPublisher));
+  readonly reportRepository = this.workspaceStore.bind(new ReportRepository());
+  readonly assertionRepository = this.workspaceStore.bind(new AssertionRepository(this.eventPublisher));
+  readonly testSuiteRepository = this.workspaceStore.bind(new TestSuiteRepository());
+  readonly executionProfileRepository = this.workspaceStore.bind(new ExecutionProfileRepository());
+  readonly executionRunRepository = this.workspaceStore.bind(new ExecutionRunRepository());
+  readonly scheduleRepository = this.workspaceStore.bind(new ScheduleRepository());
   readonly durableJobRepository = new JsonDurableJobRepository();
   readonly schedulerLeaseRepository = new JsonDistributedLeaseRepository();
   readonly secretStore = new LocalSecretStore();
@@ -174,17 +176,17 @@ export class ApplicationContainer {
     this.fieldDataRuleRepository,
     this.secretStore,
   );
-  readonly pipelineRepository = new PipelineRepositoryImpl();
-  readonly promptRepository = new PromptRepository();
-  readonly providerRepository = new ProviderRepository();
-  readonly versionRepository = new VersionRepository();
+  readonly pipelineRepository = this.workspaceStore.bind(new PipelineRepositoryImpl());
+  readonly promptRepository = this.workspaceStore.entities('prompts', () => new PromptRepository());
+  readonly providerRepository = this.workspaceStore.bind(new ProviderRepository());
+  readonly versionRepository = this.workspaceStore.entities('versions', () => new VersionRepository());
   readonly auditLogRepository = createAuditLogRepository(this.persistenceDriver);
-  readonly pluginRepository = new PluginRepository();
-  readonly aiProviderRepository = new FileAIProviderRepository(this.secretStore);
-  readonly notificationRepository = new InMemoryNotificationRepository();
-  readonly inMemoryVersionRepository = new InMemoryVersionRepository();
+  readonly pluginRepository = this.workspaceStore.entities('plugins', () => new PluginRepository());
+  readonly aiProviderRepository = this.workspaceStore.bind(new FileAIProviderRepository(this.secretStore));
+  readonly notificationRepository = this.workspaceStore.entities('notifications', () => new InMemoryNotificationRepository());
+  readonly inMemoryVersionRepository = this.workspaceStore.entities('versions', () => new InMemoryVersionRepository());
   readonly inMemoryAuditLogRepository = new InMemoryAuditLogRepository();
-  readonly inMemoryPluginRepository = new InMemoryPluginRepository();
+  readonly inMemoryPluginRepository = this.workspaceStore.entities('plugins', () => new InMemoryPluginRepository());
 
   // ─── VersionService ────────────────────────────────────
   readonly versionService = new VersionService(this.inMemoryVersionRepository);
@@ -192,9 +194,9 @@ export class ApplicationContainer {
   // ─── RequirementRepository (wired with central EventPublisher) ──
   // Versioning + audit + cache invalidation are handled by cross-cutting
   // subscribers listening on the EventBus (Sprint 3 integration).
-  readonly requirementRepository = new RequirementRepository(
+  readonly requirementRepository = this.workspaceStore.bind(new RequirementRepository(
     this.eventPublisher
-  );
+  ));
 
   // ─── AI Provider framework ─────────────────────────────
   readonly aiProviderRegistry = new AIProviderRegistry();

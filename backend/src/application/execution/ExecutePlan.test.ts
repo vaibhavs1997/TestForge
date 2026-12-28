@@ -345,7 +345,7 @@ describe('ExecutePlan', () => {
     const runs = { create: vi.fn(async (run: ExecutionRunEntity) => run), update: vi.fn(async (_id: string, run: ExecutionRunEntity) => run) };
     const executor = new ExecutePlan(
       runs as any,
-      { findByProject: vi.fn().mockResolvedValue([]), findById: vi.fn(async (id: string) => plans.find((item) => item.id === id)), findByRequirement: vi.fn().mockResolvedValue(plans) } as any,
+      { findByProject: vi.fn().mockResolvedValue(plans), findById: vi.fn(async (id: string) => plans.find((item) => item.id === id)), findByRequirement: vi.fn().mockResolvedValue(plans) } as any,
       { findById: vi.fn().mockResolvedValue({ id: 'req-1' }) } as any,
       { findByProject: vi.fn().mockResolvedValue([environment]) } as any,
       { findById: vi.fn() } as any,
@@ -443,4 +443,23 @@ describe('ExecutePlan', () => {
     expect(mockedAxios).not.toHaveBeenCalled();
     expect(runs.update).toHaveBeenCalled();
   });
+  it('runs workflow steps in designer order, binds responses and skips unmatched conditions', async () => {
+    const plans = ['a','b','c'].map((id, i) => ({
+      ...plan, id: 'plan-' + id, testDesignId: 'design-' + id, operationId: id,
+      executionOrder: 3 - i, prerequisiteDesignIds: [],
+      requestTemplate: { method: 'POST', path: '/' + id, body: {} },
+    }));
+    const { executor } = buildExecutor(plans, plans.map(p => ({ id: p.testDesignId, assertionIds: [] })), [{ id: 42 }, { ok: true }]);
+    const workflow = { id: 'w', projectId: 'p1', name: 'flow', createdAt: 1, updatedAt: 1, nodes: [
+      { planId: 'plan-a', bindings: [] },
+      { planId: 'plan-b', bindings: [{ sourcePlanId: 'plan-a', responsePath: '$.id', targetPath: 'body.parentId' }] },
+      { planId: 'plan-c', when: { sourcePlanId: 'plan-a', path: '$.id', operator: 'equals' as const, value: 99 }, bindings: [] },
+    ] };
+    const result = await executor.executeCombined(plans.map(p => p.id), 'ContinueOnFailure', undefined, undefined, { workflow }, undefined, undefined, undefined, workflow);
+    expect(result.stepResults.map(s => s.status)).toEqual(['Passed','Passed','Skipped']);
+    expect(result.status).toBe('Completed');
+    expect(mockedAxios.mock.calls[1][0]).toMatchObject({ data: { parentId: 42 } });
+    expect(mockedAxios).toHaveBeenCalledTimes(2);
+  });
+
 });

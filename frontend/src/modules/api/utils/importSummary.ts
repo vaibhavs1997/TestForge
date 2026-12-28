@@ -19,7 +19,7 @@ export function classifyImportSummary(summary: ImportSummary): ImportUiOutcome {
   if (!changed) {
     return 'error';
   }
-  if (warnings.length > 0) {
+  if (warnings.length > 0 || summary.impactAnalysis?.requiresReview) {
     return 'warning';
   }
   return 'success';
@@ -65,6 +65,9 @@ export function buildImportSummaryPresentation(summary: ImportSummary): {
     );
   }
 
+  if (summary.impactAnalysis?.requiresReview) {
+    lines.push('Review contract changes affecting ' + summary.impactAnalysis.executionPlanIds.length + ' execution plans.');
+  }
   if (warnings.length > 0) {
     warnings.forEach((w) => lines.push(`⚠ ${w}`));
   }

@@ -86,3 +86,5 @@ Execution profile settings live in an AsyncLocalStorage context per public execu
 AI provider configuration stores encrypted secret references. Startup migrates old credentials before starting workers and serving requests. Recoverable raw backups are distinct from redacted exports; restore is staged and offline-only. See SECURITY.md for key recovery and commands.
 
 Report generation version 1.1.0 recalculates cached legacy reports when Generate Report is requested, retaining their report ID. Regenerate historical reports to apply corrected verdict rules.
+
+PostgreSQL registry version 3 adds [durable jobs and scheduler leases](POSTGRES_JOBS.md). The single-node deployment restriction remains in effect.

@@ -14,6 +14,9 @@ import { PromptRepository } from '../backend/dist/infrastructure/prompt/PromptRe
 import { InMemoryNotificationRepository } from '../backend/dist/infrastructure/notification/NotificationRepository.js';
 import { InMemoryVersionRepository } from '../backend/dist/infrastructure/versioning/VersionRepository.js';
 import { RelationshipRepository } from '../backend/dist/infrastructure/test-data/RelationshipRepository.js';
+import { PostgresDurableJobRepository } from '../backend/dist/infrastructure/jobs/PostgresDurableJobRepository.js';
+import { PostgresDistributedLeaseRepository } from '../backend/dist/infrastructure/jobs/PostgresDistributedLeaseRepository.js';
+import { newJob } from '../backend/dist/infrastructure/jobs/JsonDurableJobRepository.js';
 import jwt from 'jsonwebtoken';
 import { PostgresConnection } from '../backend/dist/infrastructure/database/PostgresConnection.js';
 import { PostgresProjectRepository } from '../backend/dist/infrastructure/project/PostgresProjectRepository.js';
@@ -158,6 +161,47 @@ try {
   await repo.delete(owner);
   assert.equal((await db.query('SELECT id FROM testforge.workspace_entities WHERE project_id=$1', [owner])).rows.length, 0);
   assert.equal((await restored.list()).length, created.length);
+
+  assert.equal(migrate('--jobs').status, 0);
+  assert.equal((await db.query("SELECT to_regclass('testforge.durable_jobs') AS name")).rows[0].name, null);
+  assert.equal(migrate('--jobs', '--apply').status, 0);
+  assert.match(migrate('--jobs', '--apply').stdout, /already applied/);
+  await checkProjectDatabase(db, true);
+  const jobs = new PostgresDurableJobRepository(db);
+  const input = () => newJob({ projectId: project.id, jobType: 'SUITE_EXECUTION', payload: {},
+    createdBy: 'smoke', maxAttempts: 2, idempotencyKey: 'smoke-job' });
+  const duplicates = await Promise.all(Array.from({ length: 8 }, () => jobs.enqueue(input())));
+  assert.equal(new Set(duplicates.map(j => j.jobId)).size, 1);
+  const claims = await Promise.all(Array.from({ length: 8 }, (_, i) => jobs.claim('worker-' + i, 30000)));
+  assert.equal(claims.filter(Boolean).length, 1);
+  const claim = claims.find(Boolean);
+  await assert.rejects(jobs.acknowledge(claim.jobId, 'intruder'), /lease/);
+  await jobs.updatePayload(claim.jobId, claim.leaseOwner, { executionRunId: 'run' });
+  await jobs.fail(claim.jobId, claim.leaseOwner, { token: 'secret' });
+  const retry = await jobs.claim('retry', 30000);
+  assert.equal(retry.attempt, 2);
+  assert.equal(retry.payload.executionRunId, 'run');
+  await jobs.acknowledge(retry.jobId, 'retry');
+  assert.equal((await jobs.findById(retry.jobId)).status, 'SUCCEEDED');
+  const exhausted = await jobs.enqueue({ ...input(), idempotencyKey: 'exhausted', maxAttempts: 1 });
+  await jobs.claim('crashed', 1);
+  await wait(20);
+  assert.equal(await jobs.claim('recovery', 30000), null);
+  assert.equal((await jobs.findById(exhausted.jobId)).status, 'FAILED');
+  const cancelled = await jobs.enqueue({ ...input(), idempotencyKey: 'cancelled' });
+  await jobs.cancel(cancelled.jobId);
+  assert.equal(await jobs.claim('worker', 30000), null);
+  const leases = new PostgresDistributedLeaseRepository(db);
+  const acquired = await Promise.all(Array.from({ length: 8 }, (_, i) => leases.acquire('test', 'owner-' + i, 30000)));
+  assert.equal(acquired.filter(Boolean).length, 1);
+  const leaseOwner = 'owner-' + acquired.indexOf(true);
+  assert.equal(await leases.renew('test', 'intruder', 1000), false);
+  assert.equal(await leases.renew('test', leaseOwner, 1), true);
+  await wait(20);
+  assert.equal(await leases.acquire('test', 'replacement', 30000), true);
+  await leases.release('test', leaseOwner);
+  assert.equal(await leases.acquire('test', 'intruder', 30000), false);
+  await leases.release('test', 'replacement');
 
   const origin = 'http://127.0.0.1:' + httpPort;
   const headers = projects => ({ Authorization: 'Bearer ' + jwt.sign({ sub: 'smoke', projects }, env.TESTFORGE_JWT_SECRET) });

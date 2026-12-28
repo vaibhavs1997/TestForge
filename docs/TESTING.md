@@ -68,3 +68,5 @@ workspace upgrade rollback, retries, concurrent entity writes, reload and missin
 table behavior. The normal Playwright run still exercises JSON. Run
 `npm run test:e2e:postgres` separately for the same flows on a temporary PostgreSQL
 16 database with authentication and local development TLS settings.
+
+The PostgreSQL smoke test also exercises job deduplication, competing claims, lease ownership, retries and scheduler lease expiry. PostgreSQL browser tests use registry version 3.

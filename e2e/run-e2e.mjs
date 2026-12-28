@@ -64,8 +64,10 @@ try {
     probe.listen(port, '127.0.0.1', () => probe.close(resolve));
   })));
   const fixture = start([join(root,'e2e/fixture-api-server.mjs')]);
+  const storage = postgres ? await database() : { NODE_ENV: 'production', TESTFORGE_E2E_POSTGRES: 'false' };
+  Object.assign(environment, storage);
   const backend = start([join(root,'e2e/backend-server.mjs')], root, {
-    ...postgres ? await database() : { NODE_ENV: 'production', TESTFORGE_E2E_POSTGRES: 'false' }, PORT:'3100', CORS_ORIGIN:'http://127.0.0.1:3101', RATE_LIMIT_ENABLED:'false',
+    ...storage, PORT:'3100', CORS_ORIGIN:'http://127.0.0.1:3101', RATE_LIMIT_ENABLED:'false',
     TESTFORGE_JWT_SECRET:'e2e-only-jwt-secret-not-for-production',
     TESTFORGE_SECRET_STORE_KEY:'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=',
     TESTFORGE_ALLOW_SINGLE_NODE_JSON:'true', AI_ENABLED:'false',RAG_ENABLED:'false',EMBEDDING_ENABLED:'false',

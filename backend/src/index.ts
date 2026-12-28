@@ -77,6 +77,7 @@ async function bootstrap(): Promise<void> {
   if (container.projectDatabase) {
     await checkProjectDatabase(container.projectDatabase, true);
     await container.workspaceStore.initialize();
+    await container.jobStorage.initialize();
   } else if (existsSync('data/projects/postgres-volume-id')) {
     throw new Error('This data volume is bound to PostgreSQL. Refusing to start with a file registry.');
   }
@@ -364,9 +365,10 @@ async function bootstrap(): Promise<void> {
     logger.warn(`Received ${signal}. Shutting down gracefully...`);
 
     container.activityStreamHub.stop();
-    container.schedulerService.stop();
+    const schedulerDrained = container.schedulerService.stop();
     const drained = container.durableJobWorker.stop();
     server.close(async () => {
+      await schedulerDrained;
       await drained;
       await disconnectMongo();
       await ragConnection.close();

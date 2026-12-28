@@ -56,3 +56,5 @@ separate migration account with DDL privileges. Staging and production enforce v
 TLS. Preserve the volume binding and original JSON file. Back up the registry database
 and the application volume together while writes are stopped. File snapshots alone
 cannot restore the PostgreSQL registry. See [the migration guide](POSTGRES_PROJECTS.md).
+
+For version 3, protect the job payload tables and coordinate database and volume backups. See [job migration and recovery](POSTGRES_JOBS.md).

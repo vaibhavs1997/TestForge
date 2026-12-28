@@ -66,8 +66,7 @@ import { AuditLogService } from './audit/AuditLogService.js';
 import { ExecutePlan } from './execution/ExecutePlan.js';
 import { ExecuteSuite } from './suite/ExecuteSuite.js';
 import { SchedulerService } from './scheduler/SchedulerService.js';
-import { JsonDurableJobRepository } from '../infrastructure/jobs/JsonDurableJobRepository.js';
-import { JsonDistributedLeaseRepository } from '../infrastructure/jobs/JsonDistributedLeaseRepository.js';
+import { JobStorage } from '../infrastructure/jobs/JobStorage.js';
 import { DurableJobWorker } from './jobs/DurableJobWorker.js';
 import { OrchestratePipeline } from './pipeline/OrchestratePipeline.js';
 import { RunAIPipeline } from './pipeline/RunAIPipeline.js';
@@ -163,8 +162,9 @@ export class ApplicationContainer {
   readonly executionProfileRepository = this.workspaceStore.bind(new ExecutionProfileRepository());
   readonly executionRunRepository = this.workspaceStore.bind(new ExecutionRunRepository());
   readonly scheduleRepository = this.workspaceStore.bind(new ScheduleRepository());
-  readonly durableJobRepository = new JsonDurableJobRepository();
-  readonly schedulerLeaseRepository = new JsonDistributedLeaseRepository();
+  readonly jobStorage = new JobStorage(this.projectDatabase);
+  readonly durableJobRepository = this.jobStorage.jobs;
+  readonly schedulerLeaseRepository = this.jobStorage.leases;
   readonly secretStore = new LocalSecretStore();
   readonly testDataResolutionService = new TestDataResolutionService(
     this.dataSourceMappingRepository,

@@ -52,3 +52,5 @@ test-case history. Repository calls are transactional. Multi-call workflows may 
 transactions. Some operations still load whole collections and workspace writers
 serialize across projects. Benchmark large imports and concurrent writes before
 increasing load. This release still requires a single backend.
+
+For durable PostgreSQL jobs and leases, continue with the [version 3 upgrade](POSTGRES_JOBS.md).

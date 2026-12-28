@@ -1,4 +1,34 @@
-import { existsSync, mkdirSync } from 'node:fs'; import { join } from 'node:path';
-import type { DistributedLease, DistributedLeaseRepository } from '../../domain/jobs/DistributedLease.js'; import { readJsonArray, writeJsonArray } from '../persistence/JsonFileStore.js';
-/** Local durable lease adapter. Replace with an atomic DB/Redis implementation for multi-replica production. */
-export class JsonDistributedLeaseRepository implements DistributedLeaseRepository { private file=join(process.cwd(),'data','runtime','leases.json'); private async all(){const d=join(process.cwd(),'data','runtime');if(!existsSync(d))mkdirSync(d,{recursive:true});return readJsonArray<DistributedLease>(this.file);} async acquire(key:string,ownerId:string,ms:number){const all=await this.all();const now=Date.now();const old=all.find(x=>x.key===key);if(old&&old.expiresAt>now&&old.ownerId!==ownerId)return false;if(old){old.ownerId=ownerId;old.expiresAt=now+ms;}else all.push({key,ownerId,expiresAt:now+ms});await writeJsonArray(this.file,all);return true;} async renew(key:string,ownerId:string,ms:number){const all=await this.all();const x=all.find(v=>v.key===key);if(!x||x.ownerId!==ownerId||x.expiresAt<=Date.now())return false;x.expiresAt=Date.now()+ms;await writeJsonArray(this.file,all);return true;} async release(key:string,ownerId:string){const all=await this.all();await writeJsonArray(this.file,all.filter(x=>x.key!==key||x.ownerId!==ownerId));} }
+import { join } from 'node:path';
+import type { DistributedLease, DistributedLeaseRepository } from '../../domain/jobs/DistributedLease.js';
+import { updateJsonArray } from '../persistence/JsonFileStore.js';
+
+// File locks serialize the complete read-modify-write operation.
+export class JsonDistributedLeaseRepository implements DistributedLeaseRepository {
+  private file = join(process.cwd(), 'data', 'runtime', 'leases.json');
+  async acquire(key: string, ownerId: string, ms: number) {
+    let acquired = false;
+    await updateJsonArray<DistributedLease>(this.file, [], rows => {
+      const now = Date.now();
+      const lease = rows.find(x => x.key === key);
+      if (lease && lease.expiresAt > now && lease.ownerId !== ownerId) return rows;
+      if (lease) { lease.ownerId = ownerId; lease.expiresAt = now + ms; }
+      else rows.push({ key, ownerId, expiresAt: now + ms });
+      acquired = true;
+      return rows;
+    });
+    return acquired;
+  }
+  async renew(key: string, ownerId: string, ms: number) {
+    let renewed = false;
+    await updateJsonArray<DistributedLease>(this.file, [], rows => {
+      const now = Date.now();
+      const lease = rows.find(x => x.key === key && x.ownerId === ownerId && x.expiresAt > now);
+      if (lease) { lease.expiresAt = now + ms; renewed = true; }
+      return rows;
+    });
+    return renewed;
+  }
+  async release(key: string, ownerId: string) {
+    await updateJsonArray<DistributedLease>(this.file, [], rows => rows.filter(x => x.key !== key || x.ownerId !== ownerId));
+  }
+}

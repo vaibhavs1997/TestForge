@@ -46,7 +46,7 @@ export async function migrateWorkspaces(db: PostgresConnection, apply: boolean) 
     return await db.withTransaction(async client => {
       await client.query('SELECT pg_advisory_xact_lock(74632011)');
       const { rows } = await client.query('SELECT version FROM testforge.project_registry FOR UPDATE');
-      if (rows[0]?.version === 2) return { count: 0, status: 'already applied' };
+      if ([2,3].includes(rows[0]?.version)) return { count: 0, status: 'already applied' };
       if (rows[0]?.version !== 1) throw new Error('Expected registry version 1.');
       await client.query(workspaceSchema);
       for (const file of sources()) {

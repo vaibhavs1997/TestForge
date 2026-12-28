@@ -3,12 +3,13 @@ import { existsSync } from 'node:fs';
 import { projectDatabaseConfig } from '../config.js';
 import { PostgresConnection } from '../infrastructure/database/PostgresConnection.js';
 import { acquireRuntimeStorageLock } from '../infrastructure/persistence/RuntimeStorageLock.js';
+import { migrateJobs } from '../infrastructure/jobs/JobMigration.js';
 import { migrateWorkspaces } from '../infrastructure/persistence/WorkspaceMigration.js';
 import { migrateProjects } from '../infrastructure/project/ProjectMigration.js';
 
 async function main() {
   const args = process.argv.slice(2);
-  if (args.some(arg => !['--apply','--empty','--workspaces'].includes(arg))) throw new Error();
+  if (args.some(arg => !['--apply','--empty','--workspaces','--jobs'].includes(arg))) throw new Error();
   if (process.env.PERSISTENCE_DRIVER?.trim().toLowerCase() === 'sqlite') {
     console.error('SQLite source migration is unsupported. No changes made.');
     process.exitCode = 1;
@@ -26,9 +27,9 @@ async function main() {
         existsSync(process.env.DB_PATH || 'data/testforge.db'))) throw new Error();
     const db = new PostgresConnection(projectDatabaseConfig(process.env));
     try {
-      const result = workspaces ? await migrateWorkspaces(db, args.includes('--apply'))
+      const result = args.includes('--jobs') ? await migrateJobs(db, args.includes('--apply')) : workspaces ? await migrateWorkspaces(db, args.includes('--apply'))
         : await migrateProjects(db, args.includes('--apply'));
-      console.log((workspaces ? 'Workspace data ' : 'Project registry ') + result.status + ' (' + result.count + ' records processed).');
+      console.log((args.includes('--jobs') ? 'Durable jobs ' : workspaces ? 'Workspace data ' : 'Project registry ') + result.status + ' (' + result.count + ' records processed).');
     } finally { await db.close(); }
   } finally { await release(); }
 }

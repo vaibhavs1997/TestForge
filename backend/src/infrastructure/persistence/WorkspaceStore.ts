@@ -33,8 +33,8 @@ export class WorkspaceStore {
     if (!this.db) return;
     const result = await this.db.query('SELECT version FROM testforge.project_registry');
     const version = result.rows[0]?.version;
-    if (version !== 1 && version !== 2) throw new Error('Unsupported project registry version.');
-    this.enabled = version === 2;
+    if (version !== 1 && version !== 2 && version !== 3) throw new Error('Unsupported project registry version.');
+    this.enabled = version >= 2;
   }
 
   async run<T>(work: () => Promise<T>, write = true): Promise<T> {

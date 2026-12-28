@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import jwt from 'jsonwebtoken';
+import { Client } from 'pg';
 import { readFile } from 'node:fs/promises';
 
 const api = 'http://127.0.0.1:3100/api';
@@ -12,6 +13,12 @@ const unwrap = async (response: any) => {
   const body = await response.json(); return body.data;
 };
 const readJobs = async () => {
+  if (process.env.TESTFORGE_E2E_POSTGRES === 'true') {
+    const client = new Client({ connectionString: process.env.TESTFORGE_PROJECT_DATABASE_URL });
+    await client.connect();
+    try { return (await client.query('SELECT payload FROM testforge.durable_jobs')).rows.map(row => row.payload) as any[]; }
+    finally { await client.end(); }
+  }
   try {
     return JSON.parse(await readFile(join(process.env.TESTFORGE_E2E_DATA_ROOT!, 'data/runtime/jobs.json'), 'utf8')) as any[];
   } catch (error) {

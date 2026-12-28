@@ -16,6 +16,7 @@
     "issue-jwt": "tsx scripts/issue-jwt.ts",
     "integration:smoke": "tsx scripts/integration-smoke.ts",
     "smoke:compiled": "node scripts/compiled-startup-smoke.mjs",
+    "jobs:migrate": "tsx src/commands/migrateProjects.ts --jobs",
     "workspaces:migrate": "tsx src/commands/migrateProjects.ts --workspaces",
     "projects:migrate": "tsx src/commands/migrateProjects.ts",
     "backup:create": "tsx scripts/backup.ts create",

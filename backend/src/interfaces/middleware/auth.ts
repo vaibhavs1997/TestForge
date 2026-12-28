@@ -4,7 +4,7 @@ import jwt from 'jsonwebtoken';
 import { timingSafeEqual } from 'node:crypto';
 import { AppError, UnauthorizedError, ForbiddenError, NotFoundError } from '../../shared/errors.js';
 import { getAuthConfig } from '../../config.js';
-import { isProjectIdInAuthScope, projectPermission } from './projectAccess.js';
+import { isProjectIdInAuthScope, projectPermission, teamCapabilities, isProjectOwnedBySubject } from './projectAccess.js';
 import type { UserRole } from '../../domain/auth/types.js';
 
 export interface AuthContext {
@@ -123,7 +123,7 @@ export async function authorizeProject(req: Request, _res: Response, next: NextF
   }
 
   try {
-    await assertProjectAccess(projectId, req.auth, requiredPermission(req.method, (req.originalUrl ?? '').split('?')[0], projectId));
+    await assertProjectAccess(projectId, req.auth, requiredPermission(req.method, (req.originalUrl ?? '').split('?')[0], projectId), (req.originalUrl ?? '').split('?')[0]);
     return next();
   } catch (error) {
     return next(error);
@@ -138,7 +138,7 @@ export function requiredPermission(method: string, path: string, projectId?: str
   return ['GET', 'HEAD', 'OPTIONS'].includes(method) ? 'read' : 'write';
 }
 export async function assertProjectAccess(projectId: string, auth: AuthContext | undefined,
-  permission: ProjectPermission = 'read'): Promise<void> {
+  permission: ProjectPermission = 'read', path = ''): Promise<void> {
   if (!getAuthConfig().enabled) return;
   if (!auth) throw new UnauthorizedError('Authentication required');
   // Explicit signed scopes retain their existing access contract.
@@ -146,7 +146,15 @@ export async function assertProjectAccess(projectId: string, auth: AuthContext |
   if (!projectAccessLookup) throw new ForbiddenError('Project access unavailable');
   const record = await projectAccessLookup(projectId);
   if (!record) throw new ForbiddenError('Forbidden for this project');
-  const role = await projectPermission({ ...record, id: projectId } as import('../../domain/project/ProjectRecord.js').ProjectRecord, auth);
+  const project = { ...record, id: projectId } as import('../../domain/project/ProjectRecord.js').ProjectRecord;
+  const role = await projectPermission(project, auth);
+  const owner = isProjectOwnedBySubject(project, auth.subject) && (!project.tenantId || project.tenantId === auth.tenantId);
+  if (role && !owner) {
+    const capability = permission === 'admin' ? (path.includes('/teams') ? 'team:manage' : 'project:delete')
+      : permission === 'read' ? 'project:read'
+      : /\/(execute|run|run-now)(\/|$)/i.test(path) ? 'execution:run' : 'project:write';
+    if (!(await teamCapabilities(project, auth)).includes(capability)) throw new ForbiddenError('Forbidden for this project');
+  }
   if (!role || (permission === 'write' && role === 'viewer') || (permission === 'admin' && role !== 'admin')) {
     throw new ForbiddenError('Forbidden for this project');
   }
@@ -178,7 +186,7 @@ export function authorizeResource(
     try {
       const resource = await load(req.params[idParam]);
       if (!resource) throw new NotFoundError('Resource not found');
-      await assertProjectAccess(resource.projectId, req.auth, requiredPermission(req.method, (req.originalUrl ?? '').split('?')[0]));
+      await assertProjectAccess(resource.projectId, req.auth, requiredPermission(req.method, (req.originalUrl ?? '').split('?')[0]), (req.originalUrl ?? '').split('?')[0]);
       (req as Request & { resource?: ProjectOwnedResource }).resource = resource;
       next();
     } catch (error) {

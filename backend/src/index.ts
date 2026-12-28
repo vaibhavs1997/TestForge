@@ -1,3 +1,4 @@
+import { checkAuditStorage } from './infrastructure/audit/AuditHealth.js';
 import './config/bootstrapEnv.js';
 import { executionRole, workerConcurrency } from './application/jobs/ExecutionRole.js';
 import { existsSync } from 'node:fs';
@@ -45,7 +46,7 @@ import { validateConfig } from './config.js';
 import { BackupService } from './interfaces/backup/BackupService.js';
 import { createBackupRoutes } from './interfaces/backup/BackupRoutes.js';
 import { errorHandler, notFoundHandler } from './interfaces/middleware/ErrorHandler.js';
-import { setTeamLookup } from './interfaces/middleware/projectAccess.js';
+import { setTeamLookup, setCapabilityLookup } from './interfaces/middleware/projectAccess.js';
 import { projectTeamRoutes } from './interfaces/project/ProjectTeamRoutes.js';
 import { authenticate, authorizeProject, setProjectAccessLookup, assertGlobalAccess } from './interfaces/middleware/auth.js';
 import { asyncHandler, setProjectResourceAuthorizer } from './interfaces/middleware/AsyncHandler.js';
@@ -68,6 +69,7 @@ import { createKnowledgeSearchRoutes } from './interfaces/knowledge/KnowledgeSea
 
 
 async function bootstrap(): Promise<void> {
+  await checkAuditStorage(container.projectDatabase);
   const role = executionRole(process.env);
   if (role === 'worker') throw new Error('Use the dedicated worker entry point.');
   workerConcurrency(process.env);
@@ -172,7 +174,7 @@ async function bootstrap(): Promise<void> {
     const start = Date.now();
     res.on('finish', () => {
       const duration = (Date.now() - start) / 1000;
-      metrics.increment('requests_total', { method: req.method, path: req.path, status: String(res.statusCode) });
+      metrics.increment('requests_total', { method: req.method, route: typeof req.route?.path === 'string' ? req.route.path : 'unmatched', status: String(res.statusCode) });
       metrics.observe('request_duration_seconds', duration, {});
     });
     next();
@@ -181,6 +183,7 @@ async function bootstrap(): Promise<void> {
   app.use('/api', createAuthRoutes(container.authService));
 
   app.use('/api', authenticate);
+  setCapabilityLookup((project, auth) => container.projectTeams.capabilities(project, auth));
   setTeamLookup((project, auth) => container.projectTeams.role(project, auth));
   setProjectAccessLookup(async (projectId) => {
     const p = await container.projectModule.repository.findById(projectId);
@@ -258,7 +261,7 @@ async function bootstrap(): Promise<void> {
     const mongodb = { enabled: Boolean(config.mongodbUri), connected: !config.mongodbUri || isMongoConnected() };
     const projects = { driver: config.persistenceDriver, connected: true };
     if (container.projectDatabase) {
-      try { await checkProjectDatabase(container.projectDatabase); }
+      try { await checkProjectDatabase(container.projectDatabase); await checkAuditStorage(container.projectDatabase); }
       catch { projects.connected = false; }
     }
     const ready = projects.connected && mongodb.connected && (!rag.enabled || (rag.connected && rag.pgvectorEnabled));
@@ -276,15 +279,24 @@ async function bootstrap(): Promise<void> {
   app.get('/readiness', readinessHandler);
 
   // ── Metrics Endpoint ───────────────────────────────────────────────────
-  app.get('/metrics', authenticate, (req, res, next) => {
+  app.get('/metrics', authenticate, asyncHandler(async (req, res, next) => {
     const remote = (req.ip || '').replace(/^::ffff:/, '');
     const internalOnly = process.env.METRICS_INTERNAL_ONLY !== 'false';
     const isLoopback = remote === '127.0.0.1' || remote === '::1';
     try { assertGlobalAccess(req.auth); } catch (error) { return next(error); }
     if (!config.auth.enabled && internalOnly && !isLoopback) return next(new ForbiddenError('Metrics are restricted to the internal network'));
+    if (container.projectDatabase) {
+      const version = (await container.projectDatabase.query('SELECT version FROM testforge.project_registry')).rows[0]?.version;
+      if (version === 3) {
+        const counts = await container.projectDatabase.query('SELECT status,count(*)::int AS count FROM testforge.durable_jobs GROUP BY status');
+        for (const status of ['QUEUED','RUNNING','SUCCEEDED','FAILED','CANCELLED']) {
+          metrics.setGauge('durable_jobs', counts.rows.find(r => r.status === status)?.count ?? 0, { status });
+        }
+      }
+    }
     res.setHeader('Content-Type', 'text/plain; version=0.0.4');
     res.send(metrics.getMetrics());
-  });
+  }));
 
   app.use('/api', apiRoutes);
   app.use('/api', environmentRoutes);

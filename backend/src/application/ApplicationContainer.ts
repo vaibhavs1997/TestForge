@@ -182,7 +182,7 @@ export class ApplicationContainer {
   readonly promptRepository = this.workspaceStore.entities('prompts', () => new PromptRepository());
   readonly providerRepository = this.workspaceStore.bind(new ProviderRepository());
   readonly versionRepository = this.workspaceStore.entities('versions', () => new VersionRepository());
-  readonly auditLogRepository = createAuditLogRepository(this.persistenceDriver);
+  readonly auditLogRepository = createAuditLogRepository(this.persistenceDriver, this.projectDatabase);
   readonly pluginRepository = this.workspaceStore.entities('plugins', () => new PluginRepository());
   readonly aiProviderRepository = this.workspaceStore.bind(new FileAIProviderRepository(this.secretStore));
   readonly notificationRepository = this.workspaceStore.entities('notifications', () => new InMemoryNotificationRepository());

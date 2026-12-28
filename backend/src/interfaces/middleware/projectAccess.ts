@@ -1,4 +1,4 @@
-import type { TeamRole } from '../../application/project/ProjectTeamService.js';
+import type { TeamRole, TeamPermission } from '../../application/project/ProjectTeamService.js';
 import type { Request } from 'express';
 import type { ProjectRecord } from '../../domain/project/ProjectRecord.js';
 import { getAuthConfig } from '../../config.js';
@@ -70,6 +70,11 @@ export async function canAccessProject(project: ProjectRecord | null, auth: Auth
 
 type TeamLookup = (project: ProjectRecord, auth: AuthContext) => Promise<TeamRole | null>;
 let teamLookup: TeamLookup | undefined;
+let capabilityLookup: ((project: ProjectRecord, auth: AuthContext) => Promise<TeamPermission[]>) | undefined;
+export function setCapabilityLookup(lookup: NonNullable<typeof capabilityLookup>) { capabilityLookup = lookup; }
+export async function teamCapabilities(project: ProjectRecord, auth: AuthContext) {
+  return await capabilityLookup?.(project, auth) ?? [];
+}
 export function setTeamLookup(lookup: TeamLookup) { teamLookup = lookup; }
 
 export async function projectPermission(project: ProjectRecord, auth: AuthContext | undefined): Promise<TeamRole | null> {

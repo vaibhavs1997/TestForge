@@ -60,3 +60,5 @@ cannot restore the PostgreSQL registry. See [the migration guide](POSTGRES_PROJE
 For version 3, protect the job payload tables and coordinate database and volume backups. See [job migration and recovery](POSTGRES_JOBS.md).
 
 Separate execution workers share the application volume and secrets. Restrict access to both processes and stop both before offline maintenance. See [worker deployment](EXECUTION_WORKER.md).
+
+Project-scoped team roles and API usage are documented in [Project teams](PROJECT_TEAMS.md).

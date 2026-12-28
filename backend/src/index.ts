@@ -45,6 +45,8 @@ import { validateConfig } from './config.js';
 import { BackupService } from './interfaces/backup/BackupService.js';
 import { createBackupRoutes } from './interfaces/backup/BackupRoutes.js';
 import { errorHandler, notFoundHandler } from './interfaces/middleware/ErrorHandler.js';
+import { setTeamLookup } from './interfaces/middleware/projectAccess.js';
+import { projectTeamRoutes } from './interfaces/project/ProjectTeamRoutes.js';
 import { authenticate, authorizeProject, setProjectAccessLookup, assertGlobalAccess } from './interfaces/middleware/auth.js';
 import { asyncHandler, setProjectResourceAuthorizer } from './interfaces/middleware/AsyncHandler.js';
 import { createSuccessResponse } from './shared/ApiResponse.js';
@@ -179,6 +181,7 @@ async function bootstrap(): Promise<void> {
   app.use('/api', createAuthRoutes(container.authService));
 
   app.use('/api', authenticate);
+  setTeamLookup((project, auth) => container.projectTeams.role(project, auth));
   setProjectAccessLookup(async (projectId) => {
     const p = await container.projectModule.repository.findById(projectId);
     return p ? { ownerId: p.ownerId, tenantId: p.tenantId } : null;
@@ -235,6 +238,7 @@ async function bootstrap(): Promise<void> {
 
   app.use('/api', createActivityStreamRoutes(container.activityStreamHub));
   app.use('/api', projectRoutes);
+  app.use('/api/projects', projectTeamRoutes);
 
   const serverStartTime = Date.now();
 

@@ -67,6 +67,7 @@ import { ExecutePlan } from './execution/ExecutePlan.js';
 import { ExecuteSuite } from './suite/ExecuteSuite.js';
 import { SchedulerService } from './scheduler/SchedulerService.js';
 import { JobStorage } from '../infrastructure/jobs/JobStorage.js';
+import { ProjectTeamService } from './project/ProjectTeamService.js';
 import { workerConcurrency } from '../application/jobs/ExecutionRole.js';
 import { DurableJobWorker } from './jobs/DurableJobWorker.js';
 import { OrchestratePipeline } from './pipeline/OrchestratePipeline.js';
@@ -435,6 +436,7 @@ export class ApplicationContainer {
       { findByProject: (projectId: string) => this.runtimeVariableRepository.findByProject(projectId), impactKind: 'runtimeLinks' },
     ],
   });
+  readonly projectTeams = new ProjectTeamService(this.workspaceStore);
   readonly projectModule = new ProjectModule(this.projectRepository, this.auditLogService);
   readonly environmentModule = new EnvironmentModule({
     environmentRepository: this.environmentRepository,

@@ -208,20 +208,95 @@ export class GeminiAdapter extends StructuredVendorAdapter {
 
 // OllamaAdapter is implemented in OllamaAdapter.ts (real local API calls).
 
-export class AzureOpenAIAdapter extends BaseAIProviderAdapter {
+function providerOrigin(endpoint: string | undefined, pattern: RegExp): string | null {
+  try {
+    const url = new URL(endpoint || '');
+    return url.protocol === 'https:' && !url.username && !url.password && !url.port &&
+      url.pathname === '/' && !url.search && !url.hash && pattern.test(url.hostname) ? url.origin : null;
+  } catch { return null; }
+}
+
+export class AzureOpenAIAdapter extends StructuredVendorAdapter {
   readonly type: AIProviderType = 'Azure OpenAI';
   readonly category = 'Azure OpenAI';
   protected readonly defaultModel = 'gpt-4o';
+  protected readonly endpoint = '';
   protected readonly inputCostPer1K = 0.005;
   protected readonly outputCostPer1K = 0.015;
+  protected headers(config: ProviderConfig) { return { 'api-key': config.apiKey || '', 'content-type': 'application/json' }; }
+  private origin(config: ProviderConfig) {
+    return providerOrigin(config.endpoint, /^[a-z0-9-]+\.openai\.azure\.com$/);
+  }
+  override validateConfiguration(config: ProviderConfig) {
+    return [...super.validateConfiguration(config), ...(!this.origin(config) ? ['An Azure OpenAI resource HTTPS endpoint is required.'] : [])];
+  }
+  override async health(config: ProviderConfig) {
+    if (this.validateConfiguration(config).length) return { healthy: false, message: 'Invalid Azure configuration.' };
+    try {
+      await secureHttpExecutor.execute({ url: this.origin(config) + '/openai/models?api-version=2024-10-21',
+        method: 'GET', headers: this.headers(config), timeout: Math.min(config.timeout || 3000, 3000) });
+      return { healthy: true, message: 'Azure OpenAI resource is reachable.' };
+    } catch { return { healthy: false, message: 'Azure OpenAI resource is unreachable.' }; }
+  }
+  override async generate(config: ProviderConfig, messages: ProviderMessage[], options?: GenerateOptions) {
+    this.check(config);
+    try {
+      const { data } = await secureHttpExecutor.execute<any>({
+        url: this.origin(config) + '/openai/deployments/' + encodeURIComponent(config.model) + '/chat/completions?api-version=2024-10-21',
+        method: 'POST', headers: this.headers(config), timeout: config.timeout,
+        data: { messages, max_tokens: options?.maxTokens ?? config.maxTokens ?? this.defaultMaxTokens,
+          temperature: options?.temperature ?? config.temperature, top_p: options?.topP ?? config.topP,
+          ...(options?.stop?.length ? { stop: options.stop } : {}) },
+      });
+      const content = data?.choices?.[0]?.message?.content;
+      if (typeof content !== 'string' || !content) throw new Error();
+      return { ...this.result(config, content, Number(data.usage?.prompt_tokens || 0), Number(data.usage?.completion_tokens || 0)),
+        finished: data.choices[0].finish_reason !== 'length' };
+    } catch { throw new Error('Azure OpenAI generation failed.'); }
+  }
 }
 
-export class AWSBedrockAdapter extends BaseAIProviderAdapter {
+export class AWSBedrockAdapter extends StructuredVendorAdapter {
   readonly type: AIProviderType = 'AWS Bedrock';
   readonly category = 'AWS Bedrock';
   protected readonly defaultModel = 'anthropic.claude-3-5-sonnet-20241022-v2:0';
+  protected readonly endpoint = '';
   protected readonly inputCostPer1K = 0.003;
   protected readonly outputCostPer1K = 0.015;
+  protected headers(config: ProviderConfig) { return { Authorization: 'Bearer ' + (config.apiKey || ''), 'content-type': 'application/json' }; }
+  private origin(config: ProviderConfig) {
+    return providerOrigin(config.endpoint, /^bedrock-runtime\.[a-z]{2}(?:-gov)?-[a-z]+-\d+\.amazonaws\.com$/);
+  }
+  override validateConfiguration(config: ProviderConfig) {
+    return [...super.validateConfiguration(config), ...(!this.origin(config) ? ['A regional Bedrock runtime HTTPS endpoint is required.'] : [])];
+  }
+  // Bedrock API keys authenticate inference operations. A health probe performs
+  // a one-token inference and may incur a small provider charge.
+  override async health(config: ProviderConfig) {
+    if (this.validateConfiguration(config).length) return { healthy: false, message: 'Invalid Bedrock configuration.' };
+    try {
+      await this.generate(config, [{ role: 'user', content: 'Reply OK.' }], { maxTokens: 1 });
+      return { healthy: true, message: 'Bedrock inference succeeded.' };
+    } catch { return { healthy: false, message: 'Bedrock inference failed.' }; }
+  }
+  override async generate(config: ProviderConfig, messages: ProviderMessage[], options?: GenerateOptions) {
+    this.check(config);
+    try {
+      const { data } = await secureHttpExecutor.execute<any>({
+        url: this.origin(config) + '/model/' + encodeURIComponent(config.model) + '/converse',
+        method: 'POST', headers: this.headers(config), timeout: config.timeout,
+        data: { system: messages.filter(m => m.role === 'system').map(m => ({ text: m.content })),
+          messages: messages.filter(m => m.role !== 'system').map(m => ({ role: m.role, content: [{ text: m.content }] })),
+          inferenceConfig: { maxTokens: options?.maxTokens ?? config.maxTokens ?? this.defaultMaxTokens,
+            temperature: options?.temperature ?? config.temperature, topP: options?.topP ?? config.topP,
+            ...(options?.stop?.length ? { stopSequences: options.stop } : {}) } },
+      });
+      const content = data?.output?.message?.content?.map((p: { text?: string }) => p.text || '').join('');
+      if (!content) throw new Error();
+      return { ...this.result(config, content, Number(data.usage?.inputTokens || 0), Number(data.usage?.outputTokens || 0)),
+        finished: data.stopReason !== 'max_tokens' };
+    } catch { throw new Error('Bedrock generation failed.'); }
+  }
 }
 
 export class CustomAdapter extends BaseAIProviderAdapter {

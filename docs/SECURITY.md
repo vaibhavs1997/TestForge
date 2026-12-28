@@ -67,3 +67,8 @@ Project-scoped team roles and API usage are documented in [Project teams](PROJEC
 ## Automation security
 
 Automation routes require the same project authorization as other project APIs. Mock routes serve configured JSON and do not perform outbound requests. Workflow bindings accept body and query fields only and reject prototype properties. History records are redacted and digest-checked. Administrators with storage access can rewrite records and hashes, so regulated retention requires independently controlled immutable storage.
+
+
+## Quality intelligence
+
+Quality intelligence uses project-scoped providers. External generation requires explicit enablement and respects local-only governance. Azure and Bedrock credentials are restricted to validated public cloud origins. Knowledge citations are checked against retrieved project evidence.

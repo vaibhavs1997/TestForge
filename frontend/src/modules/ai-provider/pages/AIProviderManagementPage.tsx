@@ -146,6 +146,7 @@ export function AIProviderManagementPage({ projectId }: AIProviderManagementPage
     if (!formData.name.trim()) return 'Provider name is required.';
     if (!formData.model.trim()) return 'Model is required.';
 
+    if (['Azure OpenAI', 'AWS Bedrock'].includes(formData.provider) && !formData.endpoint.trim()) return 'A cloud resource endpoint is required.';
     if (formData.endpoint.trim()) {
       try {
         const endpoint = new URL(formData.endpoint.trim());
@@ -157,7 +158,7 @@ export function AIProviderManagementPage({ projectId }: AIProviderManagementPage
       }
     }
 
-    if (!allowBlankApiKey && ['OpenAI', 'Groq'].includes(formData.provider) && !formData.apiKey.trim()) {
+    if (!allowBlankApiKey && ['OpenAI', 'Groq', 'Azure OpenAI', 'AWS Bedrock'].includes(formData.provider) && !formData.apiKey.trim()) {
       return `API key is required for ${formData.provider}.`;
     }
 
@@ -608,15 +609,15 @@ export function AIProviderManagementPage({ projectId }: AIProviderManagementPage
                     value={formData.endpoint}
                     onChange={(e) => setFormData({ ...formData, endpoint: e.target.value })}
                     className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-text placeholder:text-text-secondary focus:border-primary focus:outline-none"
-                    placeholder="https://api.openai.com/v1"
+                    placeholder={formData.provider === 'Azure OpenAI' ? 'https://RESOURCE.openai.azure.com' : formData.provider === 'AWS Bedrock' ? 'https://bedrock-runtime.REGION.amazonaws.com' : 'https://api.openai.com/v1'}
                   />
                   <p className="mt-1 text-xs text-text-secondary">
-                    Optional for OpenAI and Groq. Leave blank to use the provider default.
+                     {['Azure OpenAI', 'AWS Bedrock'].includes(formData.provider) ? 'Enter the cloud resource HTTPS endpoint.' : 'Leave blank to use the provider default.'}
                   </p>
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-text">
-                    API Key{['OpenAI', 'Groq'].includes(formData.provider) ? ' *' : ''}
+                    API Key{['OpenAI', 'Groq', 'Azure OpenAI', 'AWS Bedrock'].includes(formData.provider) ? ' *' : ''}
                   </label>
                   <input
                     type="password"

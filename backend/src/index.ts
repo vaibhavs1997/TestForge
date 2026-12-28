@@ -1,3 +1,4 @@
+import { createQualityIntelligenceRoutes } from './interfaces/ai-provider/QualityIntelligenceRoutes.js';
 import { automationRoutes } from './interfaces/automation/AutomationRoutes.js';
 import { qualityRoutes } from './interfaces/ai-provider/QualityRoutes.js';
 import { historyRoutes } from './interfaces/execution/HistoryRoutes.js';
@@ -303,6 +304,7 @@ async function bootstrap(): Promise<void> {
   }));
 
   app.use('/api', qualityRoutes);
+  app.use('/api', createQualityIntelligenceRoutes(retrieval));
   app.use('/api', historyRoutes);
   app.use('/api', contractImpactRoutes);
   app.use('/api', apiRoutes);

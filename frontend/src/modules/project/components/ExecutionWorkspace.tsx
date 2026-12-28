@@ -1,3 +1,4 @@
+import { QualityPage } from '../../quality/QualityPage';
 import { AutomationPage } from '../../automation/AutomationPage';
 import React from 'react';
 import { Routes, Route, NavLink, useLocation, useParams } from 'react-router-dom';
@@ -48,6 +49,7 @@ interface ExecutionWorkspaceProps {
 
 const SUB_NAV_ITEMS = [
   { key: '', label: 'Runs', path: '', icon: Play },
+  { key: 'quality', label: 'Quality intelligence', path: '/quality', icon: Settings },
   { key: 'automation', label: 'Automation', path: '/automation', icon: ListChecks },
   { key: 'suites', label: 'Suites', path: '/suites', icon: ListChecks },
   { key: 'profiles', label: 'Profiles', path: '/profiles', icon: Settings },
@@ -112,6 +114,7 @@ export const ExecutionWorkspace: React.FC<ExecutionWorkspaceProps> = ({ projectI
           <Route path='history' element={<ExecutionPage />} />
           {/* Suites - standalone suite page */}
           <Route path='suites' element={<SuitePage />} />
+          <Route path='quality' element={<QualityPage key={activeProjectId} projectId={activeProjectId} />} />
           <Route path='automation' element={<AutomationPage key={activeProjectId} projectId={activeProjectId} />} />
           {/* Profiles - standalone execution profile page */}
           <Route path='profiles' element={<ExecutionProfilePage />} />

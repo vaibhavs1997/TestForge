@@ -1,7 +1,7 @@
 import React, { Suspense, lazy } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { AppShell } from '../layouts/AppShell';
-import { ProjectRoutes } from '../modules/project';
+import { ProjectRoutes } from '../modules/project/routes';
 import { SettingsRoutes } from '../modules/settings';
 import { LandingPage } from '../modules/landing';
 import { projectStore } from '../store/projectStore';

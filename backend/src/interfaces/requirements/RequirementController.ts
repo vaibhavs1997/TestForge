@@ -172,6 +172,10 @@ export class RequirementController {
         });
         res.status(200).json(createSuccessResponse(design));
     }
+    async getProjectMappingContexts(req: Request, res: Response): Promise<void> {
+        const contexts = await this.getRequirementMappingContextUseCase.executeForProject(req.params.projectId);
+        res.status(200).json(createSuccessResponse(contexts));
+    }
     async getMappingContext(req: Request, res: Response): Promise<void> {
         const { requirementId } = req.params;
         const context = await this.getRequirementMappingContextUseCase.execute(requirementId);

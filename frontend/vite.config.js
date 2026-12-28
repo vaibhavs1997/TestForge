@@ -45,6 +45,7 @@ export default defineConfig(({ mode }) => {
       maxWorkers: 1,
     },
     build: {
+      manifest: true,
       rollupOptions: {
         output: {
           manualChunks: {

@@ -1,3 +1,5 @@
+import { useClientPagination } from '../../../hooks/useClientPagination';
+import { ClientPageControls } from '../../../components/tables/ClientPageControls';
 // Requirements page — capture acceptance criteria, generate test cases, curate inclusion
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
@@ -19,7 +21,7 @@ import { requirementService } from '../services/requirementService';
 import { testDesignService } from '../services/testDesignService';
 import type { Requirement, ApprovalStatus, ValidationCategory, TestStrategy, StrategyCategorySection, StrategyItem, TestDesign, Assertion, RuntimeBinding, ExecutionPlan, CleanupStep, RequirementMappingContext } from '../types';
 import type { Assertion as ReusableAssertion } from '../../assertion/types';
-import { useQueryClient, useQuery, useQueries } from '@tanstack/react-query';
+import { useQueryClient, useQuery } from '@tanstack/react-query';
 import { queryKeys } from '../../../constants';
 import { RequirementCaptureCard } from '../components/RequirementCaptureCard';
 import { GeneratedTestCasesPanel } from '../components/GeneratedTestCasesPanel';
@@ -76,7 +78,7 @@ const suiteConfidenceLabel = (source: Requirement['source']) =>
 
 const resolveSuiteConfidence = (
   requirement: Requirement,
-  mapping?: RequirementMappingContext,
+  mapping?: Pick<RequirementMappingContext, 'requirementId' | 'lowConfidence' | 'mappingConfidencePercent'>,
 ): { label: string; percent: number | null; low: boolean } => {
   if (requirement.source === 'ProjectAnalysis' && !mapping) {
     return {
@@ -133,29 +135,16 @@ const RequirementsPageContent: React.FC<RequirementsPageProps & { projectId: str
 
   const { requirements, activeRequirements, suggested, approved, archived, isLoading, isError, error, generateFromAnalysisAsync, updateAsync, removeAsync, planTestStrategyAsync, generateTestDesignsAsync, isGeneratingDesigns, planExecutionAsync, createAsync, isCreating } = useRequirements(projectId);
 
-  const listedSuiteRequirements = useMemo(
-    () => [...suggested, ...approved, ...archived],
-    [suggested, approved, archived],
-  );
-
-  const suiteMappingQueries = useQueries({
-    queries: listedSuiteRequirements.map((req) => ({
-      queryKey: queryKeys.requirementMappingContext(projectId, req.id),
-      queryFn: () => requirementService.getMappingContext(projectId, req.id),
-      staleTime: 60_000,
-      retry: false,
-      enabled: Boolean(projectId),
-    })),
+  const { data: mappingContexts } = useQuery({
+    queryKey: [...queryKeys.requirements(projectId), 'mapping-contexts'],
+    queryFn: () => requirementService.getProjectMappingContexts(projectId),
+    staleTime: 60_000,
+    enabled: Boolean(projectId),
   });
-
-  const mappingByRequirementId = useMemo(() => {
-    const map = new Map<string, RequirementMappingContext>();
-    listedSuiteRequirements.forEach((req, index) => {
-      const data = suiteMappingQueries[index]?.data;
-      if (data) map.set(req.id, data);
-    });
-    return map;
-  }, [listedSuiteRequirements, suiteMappingQueries]);
+  const mappingByRequirementId = useMemo(
+    () => new Map<string, NonNullable<typeof mappingContexts>[number]>((mappingContexts ?? []).map(context => [context.requirementId, context])),
+    [mappingContexts]
+  );
 
   const { analysisCards, runAnalysisAsync, isAnalyzing } = useAnalysis(projectId);
   const { assertions: reusableAssertions } = useAssertions(projectId);
@@ -264,7 +253,6 @@ const RequirementsPageContent: React.FC<RequirementsPageProps & { projectId: str
     if (!projectId || isLoading) return;
     const ids = new Set<string>();
     if (activeRequirement?.id) ids.add(activeRequirement.id);
-    for (const r of suggested) ids.add(r.id);
     if (expandedSuiteId) ids.add(expandedSuiteId);
     for (const requirementId of ids) {
       void queryClient.prefetchQuery({
@@ -273,7 +261,7 @@ const RequirementsPageContent: React.FC<RequirementsPageProps & { projectId: str
         staleTime: 60_000,
       });
     }
-  }, [projectId, isLoading, activeRequirement?.id, suggested, expandedSuiteId, queryClient]);
+  }, [projectId, isLoading, activeRequirement?.id, expandedSuiteId, queryClient]);
   const [attachAssertionOpen, setAttachAssertionOpen] = useState(false);
   const [selectedDesignId, setSelectedDesignId] = useState<string | null>(null);
   const [selectedAssertionIds, setSelectedAssertionIds] = useState<Set<string>>(new Set());
@@ -1166,6 +1154,9 @@ const RequirementsPageContent: React.FC<RequirementsPageProps & { projectId: str
   };
 
   const pendingReview = [...suggested].sort((a, b) => b.updatedAt - a.updatedAt);
+  const pendingPage = useClientPagination(pendingReview);
+  const approvedPage = useClientPagination(approved);
+  const archivedPage = useClientPagination(archived);
   const cancelTestCaseGeneration = () => {
     generationAbortControllerRef.current?.abort();
   };
@@ -1674,9 +1665,10 @@ const RequirementsPageContent: React.FC<RequirementsPageProps & { projectId: str
           <p className='mb-3 text-sm text-text-secondary'>
             Generated suites appear here for review. Approve them for execution or archive them when they are no longer needed. Use the eye icon on a card to show or hide test cases inside that card.
           </p>
-          {pendingReview.length > 0 ? pendingReview.map((req) => renderRequirementCard(req)) : (
+          {pendingReview.length > 0 ? pendingPage.items.map((req) => renderRequirementCard(req)) : (
             <Card className='p-6 text-center'><p className='text-sm text-text-secondary'>No pending requirements.</p></Card>
           )}
+          <ClientPageControls {...pendingPage} />
         </div>
       )}
 
@@ -1688,8 +1680,9 @@ const RequirementsPageContent: React.FC<RequirementsPageProps & { projectId: str
             </p>
           </Card>
         ) : (
-          approved.map((req) => renderRequirementCard(req))
+          approvedPage.items.map((req) => renderRequirementCard(req))
         )}
+        <ClientPageControls {...approvedPage} />
       </div>}
 
       {section === 'archived' && <div className='mb-8'>
@@ -1698,8 +1691,9 @@ const RequirementsPageContent: React.FC<RequirementsPageProps & { projectId: str
             <p className='text-sm text-text-secondary'>No archived requirements.</p>
           </Card>
         ) : (
-          archived.map((req) => renderRequirementCard(req))
+          archivedPage.items.map((req) => renderRequirementCard(req))
         )}
+        <ClientPageControls {...archivedPage} />
       </div>}
 
       {/* Assertion Picker Modal */}

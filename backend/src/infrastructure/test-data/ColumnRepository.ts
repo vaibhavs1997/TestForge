@@ -2,7 +2,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { ColumnEntity } from '../../domain/test-data/ColumnEntity.js';
-import { readJsonArray, writeJsonArray } from '../persistence/JsonFileStore.js';
+import { readJsonArray, updateJsonArray } from '../persistence/JsonFileStore.js';
 
 function getDataRoot(): string {
   return path.join(process.cwd(), 'data', 'test-data');
@@ -28,9 +28,7 @@ export class ColumnRepository {
     this.ensureProjectDir(column.datasetId.split('-')[0] || '1');
     const projectId = column.datasetId.split('-')[0] || '1';
     const filePath = this.getColumnsFilePath(projectId);
-    const columns = await this.readColumns(projectId);
-    columns.push(column);
-    await writeJsonArray(filePath, columns);
+    await updateJsonArray<ColumnEntity>(filePath, [], current => [...current, column]);
     return column;
   }
 
@@ -40,11 +38,13 @@ export class ColumnRepository {
       const columns = await this.readColumns(projectId);
       const index = columns.findIndex(c => c.id === id);
       if (index !== -1) {
-        const updated = { ...columns[index], ...data, updatedAt: Date.now() };
-        columns[index] = updated;
-        const filePath = this.getColumnsFilePath(projectId);
-        await writeJsonArray(filePath, columns);
-        return updated;
+        const saved = await updateJsonArray<ColumnEntity>(this.getColumnsFilePath(projectId), [], current => {
+          const position = current.findIndex(item => item.id === id);
+          if (position < 0) throw new Error('Column no longer exists');
+          current[position] = { ...current[position], ...data, updatedAt: Date.now() };
+          return current;
+        });
+        return saved.find(item => item.id === id)!;
       }
     }
     throw new Error(`Column with id ${id} not found`);
@@ -57,7 +57,7 @@ export class ColumnRepository {
       const filtered = columns.filter(c => c.id !== id);
       if (filtered.length !== columns.length) {
         const filePath = this.getColumnsFilePath(projectId);
-        await writeJsonArray(filePath, filtered);
+        await updateJsonArray<ColumnEntity>(filePath, [], current => current.filter(item => item.id !== id));
         return;
       }
     }
@@ -75,13 +75,13 @@ export class ColumnRepository {
 
   async findByDataset(datasetId: string): Promise<ColumnEntity[]> {
     const projectId = datasetId.split('-')[0] || '1';
-    return this.readColumns(projectId);
+    return (await this.readColumns(projectId)).filter(column => column.datasetId === datasetId);
   }
 
   async existsByName(name: string, datasetId: string): Promise<boolean> {
     const projectId = datasetId.split('-')[0] || '1';
     const columns = await this.readColumns(projectId);
-    return columns.some(c => c.name.toLowerCase() === name.toLowerCase());
+    return columns.some(c => c.datasetId === datasetId && c.name.toLowerCase() === name.toLowerCase());
   }
 
   async list(): Promise<ColumnEntity[]> {

@@ -18,7 +18,7 @@ const createDataset = new CreateDataset(datasetRepository);
 const updateDataset = new UpdateDataset(datasetRepository);
 const deleteDataset = new DeleteDataset(datasetRepository);
 const getDataset = new GetDataset(datasetRepository);
-const listDatasets = new ListDatasets(datasetRepository);
+const listDatasets = new ListDatasets(datasetRepository, container.datasetRowRepository, container.columnRepository);
 
 // Initialize controller
 const datasetController = new DatasetController(

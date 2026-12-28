@@ -1,6 +1,6 @@
 // TestDataResolutionService - Resolves test data from Data Source Mappings
 // Supports: Runtime Variable, Dataset Row, Generated Value, Environment Variable, Manual Value
-import { randomUUID } from 'node:crypto';
+import { generateFieldValue } from './generateFieldValue.js';
 import { DataSourceMappingRepository } from '../../infrastructure/test-data/DataSourceMappingRepository.js';
 import { DatasetRowRepository } from '../../infrastructure/test-data/DatasetRowRepository.js';
 import { DatasetRepository } from '../../infrastructure/test-data/DatasetRepository.js';
@@ -9,7 +9,6 @@ import { RuntimeVariableRepository } from '../../infrastructure/knowledge/Runtim
 import { EnvironmentRepository } from '../../infrastructure/environment/EnvironmentRepository.js';
 import { DataSourceMappingEntity } from '../../domain/test-data/DataSourceMappingEntity.js';
 import { DatasetRowEntity } from '../../domain/test-data/DatasetRowEntity.js';
-import { ColumnEntity } from '../../domain/test-data/ColumnEntity.js';
 import type { FieldDataRuleRepository } from '../../domain/test-data/FieldDataRuleRepository.js';
 import type { FieldDataRuleEntity, FieldDataSourceReference } from '../../domain/test-data/FieldDataRuleEntity.js';
 import type { SecretStore } from '../../domain/security/SecretStore.js';
@@ -84,7 +83,23 @@ export class TestDataResolutionService {
     const projectRules = this.fieldDataRuleRepository ? await this.fieldDataRuleRepository.findByProject(projectId) : [];
     const rules = projectRules.filter((rule) => rule.scopeKind !== 'PROJECT_FALLBACK' && rule.input.operationId === operationId);
     for (const rule of rules.filter((candidate) => candidate.status === 'ACCEPTED')) {
+      const source = rule.sourceReference;
+      const datasetId = String(source?.datasetId || source?.id || '');
+      const field = String(source?.field || rule.input.path);
+      let datasetValues: Record<string, unknown> | undefined;
+      if (rule.valueStrategy === 'DATASET' && datasetId) {
+        const selected = context.datasetRow;
+        if (selected && selected.projectId === projectId && selected.datasetId === datasetId) {
+          datasetValues = selected.values;
+        } else {
+          const result = await this.resolveDatasetRow({
+            datasetId, datasetColumn: field, fieldPath: rule.input.path, sourceType: 'Dataset Row',
+          } as DataSourceMappingEntity, context, projectId);
+          if (result.rowId) datasetValues = { [field]: result.value };
+        }
+      }
       const resolved = await this.fieldDataResolver.resolve(rule.input, rule, {
+        datasetValues,
         projectId,
         manualOverrides: context.manualOverrides,
         testCaseOverrides: context.testCaseOverrides,
@@ -114,26 +129,6 @@ export class TestDataResolutionService {
     return resolvedValues;
   }
 
-  private async resolveRule(rule: FieldDataRuleEntity, context: ResolutionContext, projectId: string): Promise<ResolvedValue> {
-    const source = (rule.sourceReference || {}) as FieldDataSourceReference;
-    if (!rule.required && rule.optionalFieldPolicy === 'OMIT') return { sourceType: rule.valueStrategy, value: undefined };
-    if (!rule.required && rule.optionalFieldPolicy === 'EMPTY') return { sourceType: rule.valueStrategy, value: '' };
-    if (!rule.required && rule.optionalFieldPolicy === 'NULL') return { sourceType: rule.valueStrategy, value: null };
-    switch (rule.valueStrategy) {
-      case 'FIXED': case 'MANUAL': case 'CONTRACT_DEFAULT': return { sourceType: rule.valueStrategy, value: source.value };
-      case 'GENERATE': return { sourceType: 'Generated Value', value: this.generateDefaultValue(rule.input.path) };
-      case 'REUSE': case 'LINKED_RESPONSE': return { sourceType: rule.valueStrategy, value: context.runtimeVariables[String(source.field || rule.input.path)], variableName: String(source.field || rule.input.path) };
-      case 'ENVIRONMENT': return { sourceType: 'Environment Variable', value: context.environmentVariables[String(source.field || rule.input.path)], envVariableName: String(source.field || rule.input.path) };
-      case 'SECRET': {
-        const secretRef = String(source.secretRef || source.id || '');
-        if (!this.secretStore || !secretRef) throw new Error(`Secret rule for ${rule.input.path} has no resolvable secret reference`);
-        if ((await this.secretStore.metadata(secretRef))?.projectId !== projectId) throw new Error('Secret is not available in this project');
-        const value = await this.secretStore.get(secretRef); if (value === null) throw new Error(`Secret ${secretRef} could not be resolved`); return { sourceType: 'Secret', value };
-      }
-      case 'DATASET': return this.resolveDatasetRow({ fieldPath: rule.input.path, sourceType: 'Dataset Row', datasetId: String(source.datasetId || source.id || ''), datasetColumn: String(source.field || '') } as DataSourceMappingEntity, context);
-    }
-  }
-
   async resolveMapping(
     mapping: DataSourceMappingEntity,
     context: ResolutionContext,
@@ -147,7 +142,7 @@ export class TestDataResolutionService {
         case 'runtime variable':
           return await this.resolveRuntimeVariable(mapping, context, projectId);
         case 'dataset row':
-          return await this.resolveDatasetRow(mapping, context);
+          return await this.resolveDatasetRow(mapping, context, projectId);
         case 'generated value':
           return await this.resolveGeneratedValue(mapping, context);
         case 'environment variable':
@@ -195,7 +190,8 @@ export class TestDataResolutionService {
 
   private async resolveDatasetRow(
     mapping: DataSourceMappingEntity,
-    context: ResolutionContext
+    context: ResolutionContext,
+    projectId?: string,
   ): Promise<ResolvedValue> {
     if (!mapping.datasetId || !mapping.datasetColumn) {
       return {
@@ -205,7 +201,7 @@ export class TestDataResolutionService {
     }
 
     const dataset = await this.datasetRepository.findById(mapping.datasetId);
-    if (!dataset) {
+    if (!dataset || (projectId && dataset.projectId !== projectId)) {
       return {
         sourceType: 'Dataset Row',
         value: null,
@@ -217,7 +213,8 @@ export class TestDataResolutionService {
     const selectionStrategy = mapping.notes?.toLowerCase() || 'first row';
     let row: DatasetRowEntity | null = null;
 
-    const rows = await this.datasetRowRepository.list(mapping.datasetId);
+    const rows = (await this.datasetRowRepository.list(mapping.datasetId))
+      .filter(candidate => !projectId || candidate.projectId === projectId);
     
     if (rows.length === 0) {
       return {
@@ -267,7 +264,7 @@ export class TestDataResolutionService {
 
   private async resolveGeneratedValue(
     mapping: DataSourceMappingEntity,
-    context: ResolutionContext
+    context: ResolutionContext,
   ): Promise<ResolvedValue> {
     if (!mapping.datasetId || !mapping.datasetColumn) {
       return {
@@ -287,7 +284,7 @@ export class TestDataResolutionService {
       };
     }
 
-    const generatedValue = this.generateValueFromColumn(column);
+    const generatedValue = generateFieldValue(column.dataType, column.name);
     return {
       sourceType: 'Generated Value',
       value: generatedValue,
@@ -329,24 +326,6 @@ export class TestDataResolutionService {
     };
   }
 
-  private generateValueFromColumn(column: ColumnEntity): any {
-    switch (column.dataType.toLowerCase()) {
-      case 'string':
-        return `generated_${column.name}_${Date.now()}`;
-      case 'number':
-      case 'integer':
-        return Math.floor(Math.random() * 1000);
-      case 'boolean':
-        return Math.random() > 0.5;
-      case 'email':
-        return `test${Date.now()}@example.com`;
-      case 'uuid':
-        return randomUUID();
-      default:
-        return `generated_${column.name}`;
-    }
-  }
-
   private generateDefaultValue(columnName: string): any {
     return `generated_${columnName}_${Date.now()}`;
   }
@@ -385,7 +364,8 @@ export class TestDataResolutionService {
             severity: 'error',
           });
         } else {
-          const rows = await this.datasetRowRepository.list(mapping.datasetId);
+          const rows = (await this.datasetRowRepository.list(mapping.datasetId))
+            .filter(candidate => candidate.projectId === projectId);
           if (rows.length === 0) {
             errors.push({
               field: mapping.fieldPath,
@@ -398,11 +378,12 @@ export class TestDataResolutionService {
 
       // Validate required columns
       if (mapping.sourceType === 'Dataset Row' && mapping.datasetId && mapping.datasetColumn) {
-      const columns = await this.columnRepository.findByDataset(mapping.datasetId);
+        const columns = await this.columnRepository.findByDataset(mapping.datasetId);
         const column = columns.find(c => c.name === mapping.datasetColumn);
         
         if (column && column.required) {
-          const rows = await this.datasetRowRepository.list(mapping.datasetId);
+          const rows = (await this.datasetRowRepository.list(mapping.datasetId))
+            .filter(candidate => candidate.projectId === projectId);
           const hasEmptyValues = rows.some(row => {
             const value = row.values[mapping.datasetColumn!];
             return value === null || value === undefined || value === '';

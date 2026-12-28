@@ -61,6 +61,8 @@ export class BackupService {
       const from = path.join(source, entry.name);
       if (excludeBackupRoot && path.resolve(from) === this.backupDir) continue;
       if (entry.isSymbolicLink()) throw new Error('Backup data cannot contain symbolic links');
+      if (excludeBackupRoot && source === this.dataDir && entry.isDirectory() &&
+          entry.name === '.runtime.lock' && process.env.TESTFORGE_VOLUME_LOCK === 'true') continue;
       if (entry.name.endsWith('.lock')) throw new Error('Storage is busy; retry the backup after writes finish');
       if (!this.options.offline && (entry.name.endsWith('-wal') || entry.name.endsWith('-journal'))) throw new Error('SQLite backup requires the offline backup command');
       const to = path.join(destination, entry.name);
@@ -172,19 +174,31 @@ export class BackupService {
     }
 
     // Validate compatibility
+    if (!metadata || metadata.id !== id || !Number.isInteger(metadata.schemaVersion) || metadata.schemaVersion < 1) {
+      return { success: false, message: 'Invalid backup identity or schema version' };
+    }
     if (metadata.schemaVersion > SCHEMA_VERSION) {
       return { success: false, message: `Backup schema version ${metadata.schemaVersion} is newer than supported ${SCHEMA_VERSION}` };
     }
 
     if (!this.options.offline) return { success: false, message: 'Stop TestForge and use the offline backup:restore command to restore safely.' };
-    if (metadata.format !== 'raw-v2' || !metadata.files) return { success: false, message: 'Legacy redacted exports are not recoverable backups.' };
+    if (metadata.format !== 'raw-v2' || !metadata.files || typeof metadata.files !== 'object' || Array.isArray(metadata.files)) return { success: false, message: 'Legacy redacted exports are not recoverable backups.' };
     const backupData = path.join(backupPath, 'data');
     if (!fs.existsSync(backupData)) return { success: false, message: 'Backup data is missing' };
     const actual = this.manifest(backupData);
+    if (metadata.fileCount !== Object.keys(actual).length || metadata.sizeBytes !== this.getDirSize(backupData)) {
+      return { success: false, message: 'Backup size or file count mismatch' };
+    }
     if (Object.keys(actual).length !== Object.keys(metadata.files).length || Object.entries(metadata.files).some(([file, hash]) => actual[file] !== hash)) return { success: false, message: 'Backup integrity verification failed' };
     const stage = this.dataDir + '.restore-stage-' + randomUUID();
     const previous = this.dataDir + '.restore-previous-' + randomUUID();
     this.copySnapshot(backupData, stage);
+    const staged = this.manifest(stage);
+    if (Object.keys(staged).length !== Object.keys(actual).length ||
+        Object.entries(actual).some(([file, hash]) => staged[file] !== hash)) {
+      fs.rmSync(stage, { recursive: true, force: true });
+      return { success: false, message: 'Staged backup integrity verification failed' };
+    }
     if (this.backupDir.startsWith(this.dataDir + path.sep)) {
       this.copySnapshot(this.backupDir, path.join(stage, path.relative(this.dataDir, this.backupDir)));
     }

@@ -207,3 +207,142 @@ test('project URLs cannot authorize foreign resource IDs or AI provider referenc
   const unchanged = await unwrap(await request.get(api + '/projects/' + foreign.id + '/requirements/' + requirement.id, {headers:headers('*')}));
   expect(unchanged.title).toBe('Foreign requirement');
 });
+
+test('dataset changes survive a browser reload', async ({ page, request }) => {
+  const project = await unwrap(await request.post(api + '/projects', {
+    headers: headers('*'), data: { name: 'Browser datasets', projectKey: 'ui-' + Date.now() },
+  }));
+  await page.addInitScript(jwtToken => sessionStorage.setItem('testforge_jwt', jwtToken), token('*'));
+  await page.goto('/projects/' + project.id + '/testdata');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('New Dataset').click({ timeout: 10000 });
+  const field = page.getByPlaceholder('e.g., Customer Data, Product Catalog');
+  await field.fill('Persistent customers');
+  await button('Create').click();
+  await expect(page.getByText('Persistent customers', { exact: true })).toBeVisible();
+  await page.reload();
+  await button('Edit').click();
+  await field.fill('Edited customers');
+  await button('Update').click();
+  await button('Duplicate Edited customers').click();
+  await expect(page.getByText('Edited customers Copy', { exact: true })).toBeVisible();
+  await page.reload();
+  await button('Delete Edited customers Copy').click();
+  await button('Delete').click();
+  await expect(page.getByText('Edited customers Copy', { exact: true })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByText('Edited customers', { exact: true })).toBeVisible();
+  await expect(page.getByText('Edited customers Copy', { exact: true })).toHaveCount(0);
+  await button('View').click();
+  await button('Data').click();
+  await expect(button('Add columns in Structure')).toBeVisible();
+  const base = api + '/projects/' + project.id + '/test-data/';
+  const [dataset] = await unwrap(await request.get(base + 'datasets', { headers: headers('*') }));
+  await unwrap(await request.post(base + 'columns', {
+    headers: headers('*'), data: { datasetId: dataset.id, name: 'customer', displayName: 'Customer',
+      dataType: 'string', nullable: true, unique: false, required: false },
+  }));
+  await page.reload();
+  await button('View').click();
+  await button('Data').click();
+  await button('Add Row').first().click();
+  const customer = button('Edit Customer row 1');
+  await customer.click();
+  const input = page.locator('td input[type=text]');
+  await input.fill('Ada');
+  await input.press('Enter');
+  await expect(customer).toHaveText('Ada');
+  await page.reload();
+  await button('View').click();
+  await button('Data').click();
+  await expect(customer).toHaveText('Ada');
+  const [saved] = await unwrap(await request.get(base + 'datasets', { headers: headers('*') }));
+  expect(saved).toMatchObject({ rowCount: 1, columnCount: 1 });
+  const other = await unwrap(await request.post(api + '/projects', {
+    headers: headers('*'), data: { name: 'Other workspace', projectKey: 'other-' + Date.now() },
+  }));
+  expect(await unwrap(await request.get(api + '/projects/' + other.id + '/test-data/columns', {
+    headers: headers([other.id]),
+  }))).toEqual([]);
+});
+
+test('authenticated browser runs a suite and opens project reports', async ({ page, request }) => {
+  const fixture = await createExecutableFixture(request, {
+    name: 'browser-' + Date.now(), path: '/widgets',
+    environment: { tier: 'DEVELOPMENT', executionPolicy: { outboundEgressPolicy: {
+      allowLoopback: true, allowPrivateNetworks: true, allowedHosts: ['127.0.0.1'], allowedPorts: [3102],
+    } } },
+  });
+  const path = '/projects/' + fixture.projectId;
+  const suite = await unwrap(await request.post(api + path + '/suites', {
+    headers: headers('*'), data: { name: 'Browser smoke suite', status: 'Active',
+      defaultEnvironmentId: fixture.environment.id,
+      executionPlans: fixture.plans.map((plan: any, i: number) => ({ executionPlanId: plan.id, order: i + 1 })),
+    },
+  }));
+  await page.addInitScript(jwtToken => sessionStorage.setItem('testforge_jwt', jwtToken), token([fixture.projectId]));
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(path + '/execution/suites');
+  await expect(page.getByText(suite.name, { exact: true }).first()).toBeVisible();
+  const execution = page.waitForResponse(response => response.url().endsWith('/suites/' + suite.id + '/execute'));
+  await page.getByRole('button', { name: 'Run entire suite' }).click();
+  const run = await unwrap(await execution);
+  expect(run.stepResults.length).toBeGreaterThan(0);
+  await expect(page).toHaveURL(/execution\/?$/);
+  await page.goto(path + '/reports');
+  const generate = page.getByRole('button', { name: 'Generate Report', exact: true });
+  await generate.first().click();
+  await page.getByText('Select a completed run…', { exact: true }).click();
+  await page.getByRole('option', { name: new RegExp(run.id.slice(0, 8)) }).click();
+  const reportResponse = page.waitForResponse(response => response.url().endsWith('/reports/generate/' + run.id));
+  await generate.last().click();
+  const report = await unwrap(await reportResponse);
+  expect(report.executionRunId).toBe(run.id);
+  await expect(page).toHaveURL(new RegExp('/reports/' + report.id + '$'));
+  expect(errors).toEqual([]);
+});
+
+test('concurrent row edits and reservations preserve every record', async ({ request }) => {
+  const auth = headers('*');
+  const project = await unwrap(await request.post(api + '/projects', {
+    headers: auth, data: { name: 'Parallel rows', projectKey: 'rows-' + Date.now() },
+  }));
+  const base = api + '/projects/' + project.id + '/test-data/';
+  const dataset = await unwrap(await request.post(base + 'datasets', { headers: auth, data: { name: 'Pool' } }));
+  const post = async (route: string, data: object) =>
+    unwrap(await request.post(base + route, { headers: auth, data: { datasetId: dataset.id, ...data } }));
+  const ids = Array.from({ length: 6 }, (_, i) => i);
+  const rows = await Promise.all(ids.map(i => post('rows', { values: { customer: i } })));
+  await Promise.all(rows.map(async row => unwrap(await request.patch(base + 'rows/' + row.id, {
+    headers: auth, data: { values: { customer: row.values.customer + 10 } },
+  }))));
+  const reserved = await Promise.all(ids.map(i => post('rows/reserve', { consumerId: 'user-' + i })));
+  expect(new Set(reserved.map(row => row.id)).size).toBe(ids.length);
+  expect(reserved.map(row => row.values.customer).sort()).toEqual(ids.map(i => i + 10));
+  expect((await request.post(base + 'rows/reserve', {
+    headers: auth, data: { datasetId: dataset.id, consumerId: 'overflow' },
+  })).status()).toBe(409);
+});
+
+test('browser creates a project and distinguishes simulated providers before saving', async ({ page }) => {
+  await page.addInitScript(jwtToken => sessionStorage.setItem('testforge_jwt', jwtToken), token('*'));
+  await page.goto('/projects');
+  await page.getByRole('button', { name: 'Create New Project' }).click();
+  await page.getByPlaceholder('Enter project name').fill('Browser project ' + Date.now());
+  const created = page.waitForResponse(response => response.url().endsWith('/api/projects') && response.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  const project = await unwrap(await created);
+  await page.goto('/projects/' + project.id + '/ai-providers');
+  await page.getByRole('button', { name: /Add provider/i }).click();
+  for (const label of ['Claude (Simulated only)', 'OpenAI (Live adapter)', 'Ollama (Local adapter)', 'Custom (Unavailable)']) {
+    await expect(page.locator('option').filter({ hasText: label })).toHaveCount(1);
+  }
+  await page.goto('/projects/' + project.id + '/testdata');
+  for (const name of ['Data Sources', 'Generators', 'Datasets']) {
+    const section = page.getByRole('navigation', { name: 'Test data sections' }).getByRole('button', { name });
+    await section.click();
+    await expect(section).toHaveAttribute('aria-pressed', 'true');
+  }
+  await expect(page.getByRole('button', { name: 'New Dataset' })).toBeVisible();
+});

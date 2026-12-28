@@ -78,21 +78,25 @@ export class AIProviderResolutionService {
     messages: AIProviderMessage[],
     options?: AIProviderGenerateOptions
   ): Promise<AIProviderGenerateResult> {
+    const adapter = this.generationAdapter(entity);
+    return adapter.generate(this.toConfig(entity), messages, options);
+  }
+
+  private generationAdapter(entity: AIProviderEntity) {
     const adapter = this.registry.resolve(entity.provider);
     if (adapter.capability === 'SIMULATED' && process.env.NODE_ENV !== 'test' && process.env.ALLOW_SIMULATED_AI !== 'true') {
       throw new Error(`Provider ${entity.provider} is simulated and cannot be used for production AI generation.`);
     }
     if (adapter.capability === 'UNAVAILABLE') throw new Error(`Provider ${entity.provider} is unsupported/unavailable.`);
-    return adapter.generate(this.toConfig(entity), messages, options);
+    return adapter;
   }
 
-  /** Stream a deterministic placeholder response. NO external API calls. */
   async *stream(
     entity: AIProviderEntity,
     messages: AIProviderMessage[],
     options?: AIProviderGenerateOptions
   ): AsyncGenerator<AIProviderStreamChunk> {
-    const adapter = this.registry.resolve(entity.provider);
+    const adapter = this.generationAdapter(entity);
     yield* adapter.stream(this.toConfig(entity), messages, options);
   }
 

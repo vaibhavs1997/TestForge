@@ -137,3 +137,10 @@ jobs:
           cp .env.staging.example .env.staging
           docker compose config --quiet
           docker compose -f docker-compose.staging.yml config --quiet
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Verify isolated staging startup and API proxy
+        run: npm run smoke:docker

@@ -1,3 +1,4 @@
+import './config/bootstrapEnv.js';
 import { acquireRuntimeStorageLock } from './infrastructure/persistence/RuntimeStorageLock.js';
 import { createProjectResourceAuthorizer } from './interfaces/middleware/projectResourceAccess.js';
 // External libraries
@@ -49,7 +50,6 @@ import { projectRoutes } from './interfaces/project/ProjectRoutes.js';
 import { createActivityStreamRoutes } from './interfaces/realtime/ActivityStreamRoutes.js';
 import { createAuthRoutes } from './interfaces/auth/AuthRoutes.js';
 import { connectMongo, disconnectMongo, isMongoConnected } from './infrastructure/auth/mongoClient.js';
-import { loadEnv } from './config/loadEnv.js';
 import { logger } from './infrastructure/logging/Logger.js';
 import { createRateLimiter } from './infrastructure/security/rateLimiter.js';
 import { metrics } from './infrastructure/metrics/Metrics.js';
@@ -61,7 +61,6 @@ import { PgVectorStore } from './infrastructure/database/PgVectorStore.js';
 import { RetrieveProjectKnowledge } from './application/rag/RetrieveProjectKnowledge.js';
 import { createKnowledgeSearchRoutes } from './interfaces/knowledge/KnowledgeSearchRoutes.js';
 
-loadEnv();
 
 async function bootstrap(): Promise<void> {
   const releaseStorage = await acquireRuntimeStorageLock();
@@ -329,7 +328,7 @@ async function bootstrap(): Promise<void> {
   await container.aiProviderRepository.migrateSecrets();
   container.schedulerService.start();
   container.durableJobWorker.start();
-  const server = app.listen(port, () => {
+  const server = app.listen({ port, host: process.env.TESTFORGE_BIND_HOST || undefined }, () => {
     logger.info(`Server running on port ${port} (${config.nodeEnv})`, {
       version: config.version,
       buildTimestamp: config.buildTimestamp,

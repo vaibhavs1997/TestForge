@@ -45,4 +45,13 @@ Regression tests cover organization-name isolation, project resource parameters 
 
 Playwright starts the compiled backend with an isolated temporary working directory shared through TESTFORGE_E2E_DATA_ROOT. It clears MongoDB and shared API-key configuration and uses explicit test credentials. Durable-job evidence reads this isolated directory. The production-preview test captures a screenshot and checks browser runtime errors. Developer project data is never an E2E fixture.
 
-CI and container builders use Node 22, matching the locked better-sqlite3 minimum (Node >=22). The E2E launcher owns its server processes directly so Windows teardown does not depend on shell process-tree termination.
+CI and container builders use Node 22, with built-in node:sqlite (minimum 22.13 on the 22.x line). The E2E launcher owns its server processes directly so Windows teardown does not depend on shell process-tree termination.
+
+## Single-node release checks
+
+Run `npm run preflight` after local setup. Run `npm run smoke:docker` against a
+Linux Docker engine with Compose v2. It uses disposable credentials, project names,
+loopback ports and a fresh data volume. It checks the SPA, anonymous denial,
+authenticated project creation and retrieval after a backend restart. It cleans up
+the temporary stack. The browser tests use a short-lived fixture JWT and local
+API server. See [Phase 1 verification](PHASE1.md).

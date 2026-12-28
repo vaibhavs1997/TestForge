@@ -8,5 +8,19 @@ describe('provider truthfulness', () => {
   it('classifies live, local, simulated, and unavailable adapters', () => { const r = new AIProviderRegistry(); expect(r.resolve('OpenAI').capability).toBe('LIVE'); expect(r.resolve('Ollama').capability).toBe('LOCAL'); expect(r.resolve('Claude').capability).toBe('SIMULATED'); expect(r.resolve('Custom').capability).toBe('UNAVAILABLE'); });
   it('blocks simulated providers outside development/test override', async () => { const previous = process.env.NODE_ENV; process.env.NODE_ENV = 'production'; delete process.env.ALLOW_SIMULATED_AI; await expect(new AIProviderResolutionService(new AIProviderRegistry()).generate(entity('Claude'), [])).rejects.toThrow('simulated'); process.env.NODE_ENV = previous; });
   it('permits simulated providers only with explicit override', async () => { const previous = process.env.NODE_ENV; process.env.NODE_ENV = 'production'; process.env.ALLOW_SIMULATED_AI = 'true'; await expect(new AIProviderResolutionService(new AIProviderRegistry()).generate(entity('Claude'), [])).resolves.toMatchObject({ providerType: 'Claude' }); delete process.env.ALLOW_SIMULATED_AI; process.env.NODE_ENV = previous; });
+  it('rejects simulated streams and relays real adapter output', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('ALLOW_SIMULATED_AI', 'false');
+    try {
+      const registry = new AIProviderRegistry();
+      const service = new AIProviderResolutionService(registry);
+      await expect(service.stream(entity('Claude'), []).next()).rejects.toThrow('simulated');
+      await expect(service.stream(entity('Custom'), []).next()).rejects.toThrow('unavailable');
+      vi.spyOn(registry.resolve('OpenAI'), 'generate').mockResolvedValue({ content: 'fixture response' } as any);
+      const stream = service.stream(entity('OpenAI'), []);
+      expect((await stream.next()).value).toMatchObject({ content: 'fixture response', done: false });
+      expect((await stream.next()).value).toMatchObject({ done: true });
+    } finally { vi.unstubAllEnvs(); }
+  });
   it('sanitizes health errors', async () => { vi.spyOn(secureHttpExecutor, 'execute').mockRejectedValue(new Error('Incorrect API key provided: secret-key.')); const result = await new AIProviderResolutionService(new AIProviderRegistry()).health(entity('OpenAI')); expect(JSON.stringify(result)).not.toContain('secret-key'); });
 });

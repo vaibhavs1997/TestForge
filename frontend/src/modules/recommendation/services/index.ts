@@ -1,5 +1,5 @@
 // Recommendation service functions
-import axios from 'axios';
+import { apiAxios as axios } from '../../../services/apiAxios';
 import type { Recommendation } from '../types';
 import { API_BASE_URL } from '../../../constants/api';
 

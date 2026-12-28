@@ -2,7 +2,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { DatasetEntity } from '../../domain/test-data/DatasetEntity.js';
-import { readJsonArray, writeJsonArray } from '../persistence/JsonFileStore.js';
+import { readJsonArray, updateJsonArray } from '../persistence/JsonFileStore.js';
 
 function getDataRoot(): string {
   return path.join(process.cwd(), 'data', 'test-data');
@@ -27,9 +27,7 @@ export class DatasetRepository {
   async create(dataset: DatasetEntity): Promise<DatasetEntity> {
     this.ensureProjectDir(dataset.projectId);
     const filePath = this.getDatasetsFilePath(dataset.projectId);
-    const datasets = await this.readDatasets(dataset.projectId);
-    datasets.push(dataset);
-    await writeJsonArray(filePath, datasets);
+    await updateJsonArray<DatasetEntity>(filePath, [], current => [...current, dataset]);
     return dataset;
   }
 
@@ -39,11 +37,13 @@ export class DatasetRepository {
       const datasets = await this.readDatasets(projectId);
       const index = datasets.findIndex(d => d.id === id);
       if (index !== -1) {
-        const updated = { ...datasets[index], ...data, updatedAt: Date.now() };
-        datasets[index] = updated;
-        const filePath = this.getDatasetsFilePath(projectId);
-        await writeJsonArray(filePath, datasets);
-        return updated;
+        const saved = await updateJsonArray<DatasetEntity>(this.getDatasetsFilePath(projectId), [], current => {
+          const position = current.findIndex(item => item.id === id);
+          if (position < 0) throw new Error('Dataset no longer exists');
+          current[position] = { ...current[position], ...data, updatedAt: Date.now() };
+          return current;
+        });
+        return saved.find(item => item.id === id)!;
       }
     }
     throw new Error(`Dataset with id ${id} not found`);
@@ -56,7 +56,7 @@ export class DatasetRepository {
       const filtered = datasets.filter(d => d.id !== id);
       if (filtered.length !== datasets.length) {
         const filePath = this.getDatasetsFilePath(projectId);
-        await writeJsonArray(filePath, filtered);
+        await updateJsonArray<DatasetEntity>(filePath, [], current => current.filter(item => item.id !== id));
         return;
       }
     }

@@ -47,4 +47,4 @@ Stop the server before offline maintenance. From the repository root, run `npm r
 
 Raw backups preserve exact bytes, including the encrypted secret store and any development key file. Treat the entire backup as sensitive, restrict filesystem access, and encrypt deployment/off-host storage. In production the external secret-store key must be restored separately. Never share raw backups as project exports. Legacy redacted backups cannot be restored as recoverable snapshots.
 
-Restore checks the manifest, stages data outside the live directory, preserves nested backups, swaps directories, and retains `data.restore-previous-*` for rollback. Restart TestForge after restore; remove old rollback copies only after verifying recovery.
+Restore checks the backup ID, schema, size, file count and manifest. It stages data outside the live directory and verifies the staged copy before swapping directories. It preserves nested backups and retains `data.restore-previous-*` for rollback. Restart TestForge after restore; remove old rollback copies only after verifying recovery.

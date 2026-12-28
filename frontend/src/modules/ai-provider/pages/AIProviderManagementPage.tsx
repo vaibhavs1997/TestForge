@@ -2,7 +2,7 @@
 // Features: Provider list, cards, default provider, enable/disable, test connection,
 // configuration editor, search, filters, model selector, cost estimation preview, health indicator.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useAIProviders, useAIProviderTypes } from '../hooks';
+import { useAIProviders, useAIProviderAdapters, useAIProviderTypes } from '../hooks';
 import { aiProviderService } from '../services';
 import type { AIProvider, AIProviderType, AIProviderFormData } from '../types';
 import { getApiErrorMessage } from '../../../services/apiHelpers';
@@ -115,6 +115,15 @@ function FilterSelect({ value, options, onChange, ariaLabel }: FilterSelectProps
 export function AIProviderManagementPage({ projectId }: AIProviderManagementPageProps) {
   const { providers, loading, error, refetch } = useAIProviders(projectId);
   const { types } = useAIProviderTypes();
+  const { adapters } = useAIProviderAdapters();
+  const capabilityLabel = (type: AIProviderType) => {
+    const capability = adapters.find(adapter => adapter.type === type)?.capability;
+    if (capability === 'SIMULATED') return 'Simulated only';
+    if (capability === 'UNAVAILABLE') return 'Unavailable';
+    if (capability === 'LOCAL') return 'Local adapter';
+    if (capability === 'LIVE') return 'Live adapter';
+    return 'Capability unverified';
+  };
   const [searchQuery, setSearchQuery] = useState('');
   const [filterProvider, setFilterProvider] = useState<AIProviderType | ''>('');
   const [filterStatus, setFilterStatus] = useState<'all' | 'enabled' | 'disabled'>('all');
@@ -574,7 +583,7 @@ export function AIProviderManagementPage({ projectId }: AIProviderManagementPage
                     className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-text focus:border-primary focus:outline-none"
                   >
                     {types.map(type => (
-                      <option key={type} value={type}>{type}</option>
+                      <option key={type} value={type}>{type} ({capabilityLabel(type)})</option>
                     ))}
                   </select>
                 </div>

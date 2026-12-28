@@ -8,8 +8,10 @@ const srcRoot = path.resolve(frontendRoot, 'src');
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
-  const backendPort = env.PORT || '3000';
-  const previewBackend = process.env.TESTFORGE_E2E_BACKEND_URL || `http://localhost:${backendPort}`;
+  const root = loadEnv(mode, path.resolve(frontendRoot, '..'), ['PORT', 'TESTFORGE_BIND_HOST']);
+  const backendPort = env.PORT || root.PORT || '3000';
+  const host = root.TESTFORGE_BIND_HOST === '127.0.0.1' ? '127.0.0.1' : 'localhost';
+  const previewBackend = process.env.TESTFORGE_E2E_BACKEND_URL || `http://${host}:${backendPort}`;
 
   return {
     plugins: [react()],
@@ -21,7 +23,7 @@ export default defineConfig(({ mode }) => {
     server: {
       proxy: {
         '/api': {
-          target: `http://localhost:${backendPort}`,
+          target: `http://${host}:${backendPort}`,
           changeOrigin: true,
         },
       },

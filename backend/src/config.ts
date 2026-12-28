@@ -156,14 +156,14 @@ export function validateConfig(env: NodeJS.ProcessEnv = process.env): AppConfig 
   if (embeddingEnabled && embeddingProvider === 'ollama' && !ollamaBaseUrl) {
     throw new Error('Configuration validation failed. Ollama embeddings require OLLAMA_BASE_URL.');
   }
-  if (deploymentEnvironment && env.BACKEND_REPLICAS && Number(env.BACKEND_REPLICAS) > 1 && runtimeMode !== 'distributed') {
-    throw new Error('Configuration validation failed. Multi-instance staging/production requires RUNTIME_COORDINATION_MODE=distributed with atomic job/lease adapters.');
+  if (env.BACKEND_REPLICAS && Number(env.BACKEND_REPLICAS) !== 1) {
+    throw new Error('Configuration validation failed. Only one backend replica is supported.');
   }
   if (deploymentEnvironment && persistenceDriver === 'json' && env.TESTFORGE_ALLOW_SINGLE_NODE_JSON !== 'true') {
     throw new Error('Configuration validation failed. JSON persistence is single-node only. Set TESTFORGE_ALLOW_SINGLE_NODE_JSON=true only for an explicitly single-node deployment, or configure durable database-backed repositories.');
   }
-  if (deploymentEnvironment && runtimeMode === 'distributed' && persistenceDriver !== 'sqlite') {
-    throw new Error('Configuration validation failed. Distributed production is not supported by the JSON repository set. Use a database-backed repository deployment before enabling distributed coordination.');
+  if (runtimeMode === 'distributed') {
+    throw new Error('Configuration validation failed. Distributed execution is unavailable while jobs and scheduler leases use files.');
   }
   const defaultCorsOrigin =
     nodeEnv === 'production'

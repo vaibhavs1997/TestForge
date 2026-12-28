@@ -83,3 +83,12 @@ decrypt previously stored secret references.
   failures, and `/app/data` capacity. Retention currently applies to backup
   count; define platform log and volume backup retention separately.
 - Verify a backup/restore dry run on a non-production clone before relying on it.
+
+## Container storage lock
+
+Keep the image default `TESTFORGE_VOLUME_LOCK=true`. The non-root process
+creates its coordination lock under `/app/data/.runtime.lock` on the persistent
+volume. Keep the volume writable by the image user. Stop the container before
+offline recovery. Use a writable copy of the volume in a normal data directory
+for staged recovery because a mounted volume root cannot be renamed in place.
+Verify recovery on that copy before replacing any production volume.

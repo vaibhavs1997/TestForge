@@ -1,4 +1,4 @@
-import Database from 'better-sqlite3';
+import { DatabaseSync } from 'node:sqlite';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -28,14 +28,23 @@ function rowToRecord(row: Record<string, unknown>): ProjectRecord {
 }
 
 export class SqliteProjectRepository implements ProjectRepository {
-  private readonly db: Database.Database;
+  private readonly db: DatabaseSync;
   private readonly jsonFallback = new JsonProjectRepository();
 
   constructor(dbPath: string) {
     const resolved = path.isAbsolute(dbPath) ? dbPath : path.join(process.cwd(), dbPath);
     fs.mkdirSync(path.dirname(resolved), { recursive: true });
-    this.db = new Database(resolved);
-    this.db.pragma('journal_mode = WAL');
+    this.db = new DatabaseSync(resolved);
+    try {
+      this.initialize();
+    } catch (error) {
+      this.db.close();
+      throw error;
+    }
+  }
+
+  private initialize(): void {
+    this.db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL');
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS projects (
         id TEXT PRIMARY KEY,
@@ -50,22 +59,13 @@ export class SqliteProjectRepository implements ProjectRepository {
         updated_at INTEGER NOT NULL
       );
     `);
-    try {
-      this.db.exec('ALTER TABLE projects ADD COLUMN last_opened_at INTEGER');
-    } catch {
-      // Existing databases already have the column.
-    }
-    try {
-      this.db.exec('ALTER TABLE projects ADD COLUMN owner_id TEXT');
-    } catch {
-      // Existing databases already have the column.
-    }
-    try {
-      this.db.exec('ALTER TABLE projects ADD COLUMN tenant_id TEXT');
-    } catch {
-      // Existing databases already have the column.
+    const existing = new Set(this.db.prepare('PRAGMA table_info(projects)').all().map(column => column.name));
+    for (const [name, type] of [['last_opened_at', 'INTEGER'], ['owner_id', 'TEXT'], ['tenant_id', 'TEXT']]) {
+      if (!existing.has(name)) this.db.exec(`ALTER TABLE projects ADD COLUMN ${name} ${type}`);
     }
   }
+
+  close(): void { this.db.close(); }
 
   async syncDiscoveredProjects(): Promise<ProjectRecord[]> {
     const discovered = await this.jsonFallback.syncDiscoveredProjects();

@@ -11,6 +11,10 @@ const deploymentSecrets = {
 } as NodeJS.ProcessEnv;
 
 describe('validateConfig', () => {
+  it.each(['sqlite', 'json', 'memory'])('rejects distributed jobs for %s', (driver) => {
+    expect(() => validateConfig({ ...baseEnv, PERSISTENCE_DRIVER: driver, RUNTIME_COORDINATION_MODE: 'distributed' })).toThrow('Distributed execution');
+    expect(() => validateConfig({ ...baseEnv, PERSISTENCE_DRIVER: driver, BACKEND_REPLICAS: '2' })).toThrow('one backend');
+  });
   it('honors an explicit development auth disable override even when MongoDB is configured', () => {
     expect(getEnterpriseAuthConfig({ MONGODB_URI: 'mongodb://configured', TESTFORGE_AUTH_ENABLED: 'false' })).toEqual({ requireLogin: false });
     expect(getEnterpriseAuthConfig({ MONGODB_URI: 'mongodb://configured', TESTFORGE_AUTH_ENABLED: 'true' })).toEqual({ requireLogin: true });

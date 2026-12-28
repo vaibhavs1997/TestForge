@@ -85,18 +85,33 @@ TestForge/
 ## Getting Started
 
 ### Prerequisites
-- Node.js 18+
+- Node.js 22.13+ (22.x) or 24+ with built-in SQLite. CI and containers use Node 22.
 - npm
 - Docker Desktop (optional, for local PostgreSQL + pgvector)
 
 ### Installation
 
 ```bash
-npm install
-npm run dev:frontend
-npm run dev:backend
+npm ci
+npm run setup:local
+npm run preflight
 npm run build
 ```
+
+Start the two development servers in separate terminals. The local setup preserves
+existing configuration and creates a loopback-only development environment without login
+on a clean checkout. Keep that environment local. For authenticated deployments follow
+the staging guide and provision independent secrets. Run the commands from the workspace root.
+
+```bash
+npm run dev:backend
+npm run dev:frontend
+```
+
+Run `npm run smoke:docker` with Docker Desktop running to build an isolated
+staging stack, check authenticated access and persistence across a restart, and
+remove the disposable stack. See [Phase 1 verification](docs/PHASE1.md) for
+the test scope and limitations.
 
 ### Local PostgreSQL + pgvector
 
@@ -215,10 +230,20 @@ PDF using the browser print dialog.
 ## Scripts
 
 ```bash
-npm install
-npm run dev:frontend
-npm run dev:backend
+npm ci
+npm run setup:local
+npm run preflight
 npm run build
+```
+
+Start the two development servers in separate terminals. The local setup preserves
+existing configuration and creates a loopback-only development environment without login
+on a clean checkout. Keep that environment local. For authenticated deployments follow
+the staging guide and provision independent secrets. Run the commands from the workspace root.
+
+```bash
+npm run dev:backend
+npm run dev:frontend
 npm test
 npm run lint
 ```

@@ -53,7 +53,7 @@ The default repository set is file-based JSON under `backend/data`, with per-fil
 
 The scheduler and durable job worker start during bootstrap. The activity stream hub is also process-local. Jobs, schedules, audit records, and local secrets depend on the persistent application data volume in the documented single-node topology. Graceful shutdown stops these services and closes Mongo/Postgres connections.
 
-Production/staging currently support an explicitly single-node JSON deployment (`TESTFORGE_ALLOW_SINGLE_NODE_JSON=true`). Distributed coordination is configuration-gated and the current JSON repository set is not a multi-instance architecture; database-backed repositories/job/lease adapters are required before HA.
+Production/staging currently support an explicitly single-node JSON deployment (`TESTFORGE_ALLOW_SINGLE_NODE_JSON=true`). Distributed mode and replica counts other than one are rejected for every driver and the current JSON repository set is not a multi-instance architecture; database-backed repositories/job/lease adapters are required before HA.
 
 ## Auth and authorization
 

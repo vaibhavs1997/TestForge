@@ -1,6 +1,6 @@
 // RowEditor - Spreadsheet-style editor for Dataset Rows
 import React from 'react';
-import { Plus, Copy, Trash2, Search, ChevronLeft, ChevronRight, Upload, Wand2, Check, X } from 'lucide-react';
+import { Plus, Copy, Trash2, Search, ChevronLeft, ChevronRight, Check, X } from 'lucide-react';
 import { Button } from '../../../components/ui/Button';
 import { Card } from '../../../components/ui/Card';
 import { Badge } from '../../../components/ui/Badge';
@@ -28,7 +28,7 @@ export const RowEditor: React.FC<RowEditorProps> = ({
   setToastMessage,
   setToastOpen,
 }) => {
-  const { rows, isLoading, createAsync, updateAsync, removeAsync } = useRows(projectId, datasetId);
+  const { rows, isLoading, isError, createAsync, updateAsync, removeAsync } = useRows(projectId, datasetId);
   const [search, setSearch] = React.useState('');
   const [page, setPage] = React.useState(1);
   const [selectedRows, setSelectedRows] = React.useState<Set<string>>(new Set());
@@ -51,15 +51,16 @@ export const RowEditor: React.FC<RowEditorProps> = ({
   const currentPage = Math.min(page, totalPages);
   const pagedRows = filteredRows.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
-  const validateRow = (values: Record<string, any>): Record<string, string> => {
+  const validateRow = (values: Record<string, any>, rowId: string, column: string): Record<string, string> => {
     const newErrors: Record<string, string> = {};
     for (const col of columns) {
+      if (col.name !== column) continue;
       const value = values[col.name];
       if (col.required && (value === undefined || value === null || value === '')) {
         newErrors[col.name] = `${col.displayName} is required`;
       }
       if (col.unique && value !== undefined && value !== '') {
-        const duplicate = rows.some((r) => r.values[col.name] === value);
+        const duplicate = rows.some((r) => r.id !== rowId && r.values[col.name] === value);
         if (duplicate) {
           newErrors[col.name] = `${col.displayName} must be unique`;
         }
@@ -110,7 +111,7 @@ export const RowEditor: React.FC<RowEditorProps> = ({
     if (!row) return;
 
     const newValues = { ...row.values, [column]: cellValue };
-    const validationErrors = validateRow(newValues);
+    const validationErrors = validateRow(newValues, rowId, column);
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors);
       setEditingCell(null);
@@ -132,7 +133,7 @@ export const RowEditor: React.FC<RowEditorProps> = ({
   const handleCellKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      handleCellBlur();
+      (e.currentTarget as HTMLInputElement).blur();
     } else if (e.key === 'Escape') {
       setEditingCell(null);
     }
@@ -192,6 +193,7 @@ export const RowEditor: React.FC<RowEditorProps> = ({
     setCellValue(text);
   };
 
+  if (isError) return <p role='alert'>Could not load dataset rows.</p>;
   if (isLoading) {
     return (
       <div className='flex items-center justify-center py-16'>
@@ -221,14 +223,6 @@ export const RowEditor: React.FC<RowEditorProps> = ({
           >
             <Trash2 className='mr-1 h-4 w-4' />
             Delete ({selectedRows.size})
-          </Button>
-          <Button size='sm' variant='outline' disabled>
-            <Upload className='mr-1 h-4 w-4' />
-            Import
-          </Button>
-          <Button size='sm' variant='outline' disabled>
-            <Wand2 className='mr-1 h-4 w-4' />
-            Generate
           </Button>
         </div>
         <SearchBar value={search} onChange={setSearch} placeholder='Search rows...' className='w-64' />
@@ -306,12 +300,13 @@ export const RowEditor: React.FC<RowEditorProps> = ({
                             />
                           ) : (
                             <button
+                              aria-label={'Edit ' + col.displayName + ' row ' + ((currentPage - 1) * PAGE_SIZE + rowIndex + 1)}
                               onClick={() => handleCellClick(row, col.name)}
                               className={`w-full rounded px-2 py-1 text-left text-sm hover:bg-primary/5 ${
                                 error ? 'text-error' : 'text-text'
                               }`}
                             >
-                              {row.values[col.name] ?? ''}
+                              {String(row.values[col.name] ?? '')}
                             </button>
                           )}
                           {error && !isEditing && (

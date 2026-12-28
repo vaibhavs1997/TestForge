@@ -4,6 +4,9 @@
   "private": true,
   "description": "AI API Validation Platform - Monorepo",
   "scripts": {
+    "smoke:docker": "node scripts/docker-smoke.mjs",
+    "setup:local": "node scripts/setup-local.mjs",
+    "preflight": "npm run build:backend && node scripts/preflight.mjs",
     "dev:frontend": "cd frontend && npm run dev",
     "dev:backend": "cd backend && npm run dev",
     "build:frontend": "cd frontend && npm run build",
@@ -14,7 +17,8 @@
     "test:backend": "cd backend && npm test",
     "test": "npm run test:frontend && npm run test:backend",
     "test:e2e": "npm run build:backend && npm run build:frontend && node e2e/run-e2e.mjs",
-    "test:e2e:ui": "playwright test --ui"
+    "test:e2e:ui": "playwright test --ui",
+    "build": "npm run build:backend && npm run build:frontend"
   },
   "workspaces": [
     "frontend",
@@ -22,5 +26,8 @@
   ],
   "devDependencies": {
     "@playwright/test": "^1.62.1"
+  },
+  "engines": {
+    "node": "^22.13.0 || >=24"
   }
 }

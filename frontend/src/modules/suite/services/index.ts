@@ -1,5 +1,5 @@
 // Test Suite service functions
-import axios from 'axios';
+import { apiAxios as axios } from '../../../services/apiAxios';
 import type { TestSuite, TestSuiteFormData } from '../types';
 import { API_BASE_URL } from '../../../constants/api';
 

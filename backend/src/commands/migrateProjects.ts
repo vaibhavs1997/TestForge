@@ -1,0 +1,36 @@
+import '../config/bootstrapEnv.js';
+import { existsSync } from 'node:fs';
+import { projectDatabaseConfig } from '../config.js';
+import { PostgresConnection } from '../infrastructure/database/PostgresConnection.js';
+import { acquireRuntimeStorageLock } from '../infrastructure/persistence/RuntimeStorageLock.js';
+import { migrateProjects } from '../infrastructure/project/ProjectMigration.js';
+
+async function main() {
+  const args = process.argv.slice(2);
+  if (args.some(arg => !['--apply','--empty'].includes(arg))) throw new Error();
+  if (process.env.PERSISTENCE_DRIVER?.trim().toLowerCase() === 'sqlite') {
+    console.error('SQLite source migration is unsupported. No changes made.');
+    process.exitCode = 1;
+    return;
+  }
+  const release = await acquireRuntimeStorageLock();
+  try {
+    if (!existsSync('data/projects/projects.json') && !args.includes('--empty')) {
+      console.error('No projects.json found. Use --empty only for a fresh installation.');
+      process.exitCode = 1;
+      return;
+    }
+    if (args.includes('--empty') && (existsSync('data/projects/projects.json') ||
+        existsSync(process.env.DB_PATH || 'data/testforge.db'))) throw new Error();
+    const db = new PostgresConnection(projectDatabaseConfig(process.env));
+    try {
+      const result = await migrateProjects(db, args.includes('--apply'));
+      console.log('Project registry ' + result.status + ' (' + result.count + ' source records).');
+    } finally { await db.close(); }
+  } finally { await release(); }
+}
+
+main().catch(() => {
+  console.error('Project migration stopped. Check the offline lock, source registry, volume binding and database configuration.');
+  process.exitCode = 1;
+});

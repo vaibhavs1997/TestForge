@@ -55,3 +55,12 @@ loopback ports and a fresh data volume. It checks the SPA, anonymous denial,
 authenticated project creation and retrieval after a backend restart. It cleans up
 the temporary stack. The browser tests use a short-lived fixture JWT and local
 API server. See [Phase 1 verification](PHASE1.md).
+
+## PostgreSQL integration
+
+`npm run smoke:postgres` builds the backend and starts a disposable PostgreSQL 16
+container. The test uses a temporary directory, random credentials and loopback-only
+ports. It checks migration rollback and retries, concurrent project allocation,
+ownership preservation, scoped HTTP access, storage lock contention and readiness
+during an interrupted database connection to the project table. CI runs the same
+script after compiling the backend. The normal Playwright run still exercises JSON.

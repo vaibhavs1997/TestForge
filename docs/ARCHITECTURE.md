@@ -16,6 +16,7 @@ flowchart LR
   Infra --> SQLite[SQLite]
   Infra --> Mongo[MongoDB auth]
   Infra --> PG[(PostgreSQL + pgvector, optional RAG)]
+  Infra --> Projects[(PostgreSQL project registry, opt-in)]
   App --> Worker[Scheduler + durable job worker]
   Worker --> App
   App --> External[Validated external APIs / AI / Jira / SMTP]
@@ -50,6 +51,11 @@ HTTP route -> controller/interface -> application service/use case -> domain con
 ## Persistence and runtime execution
 
 The default repository set is file-based JSON under `backend/data`, with per-file locking. Selected modules use SQLite (`DB_PATH`), and some services are in-memory. MongoDB is used for enterprise user accounts when `MONGODB_URI` is configured. Optional RAG uses `RAG_DATABASE_URL` PostgreSQL with pgvector migrations and optional Ollama embeddings; it is separate from primary application persistence.
+
+The opt-in `postgres` driver replaces the project registry only. See
+[PostgreSQL projects](POSTGRES_PROJECTS.md) for the offline binding and migration.
+The registry and RAG pools are independent. Project identifiers are retired on deletion
+and file cleanup follows the database commit. Other module storage remains unchanged.
 
 The scheduler and durable job worker start during bootstrap. The activity stream hub is also process-local. Jobs, schedules, audit records, and local secrets depend on the persistent application data volume in the documented single-node topology. Graceful shutdown stops these services and closes Mongo/Postgres connections.
 

@@ -1,5 +1,5 @@
 import { Pool, type PoolConfig, type QueryResultRow } from 'pg';
-import type { RagDatabaseConfig } from '../../config.js';
+import type { PostgresConfig } from '../../config.js';
 
 export interface PostgresPool {
   query<T extends QueryResultRow = QueryResultRow>(text: string, values?: readonly unknown[]): Promise<{ rows: T[] }>;
@@ -14,16 +14,18 @@ export interface PostgresClient {
 
 export type PostgresPoolFactory = (config: PoolConfig) => PostgresPool;
 
-/**
- * Infrastructure-only boundary for the optional RAG database. It deliberately
- * has no knowledge of projects, contracts, or the application's JSON/SQLite stores.
- */
+// Each database has its own connection settings and pool.
 export class PostgresConnection {
   private pool?: PostgresPool;
 
   constructor(
-    private readonly config: RagDatabaseConfig,
-    private readonly createPool: PostgresPoolFactory = (poolConfig) => new Pool(poolConfig),
+    private readonly config: PostgresConfig,
+    private readonly createPool: PostgresPoolFactory = (poolConfig) => {
+      const pool = new Pool(poolConfig);
+      // pg removes a failed idle connection. Avoid unhandled errors or logging credentials.
+      pool.on('error', () => console.warn('PostgreSQL idle connection lost.'));
+      return pool;
+    },
   ) {}
 
   isEnabled(): boolean {
@@ -32,14 +34,15 @@ export class PostgresConnection {
 
   async getPool(): Promise<PostgresPool> {
     if (!this.config.enabled) {
-      throw new Error('RAG database is disabled.');
+      throw new Error('PostgreSQL database is disabled.');
     }
     if (!this.config.databaseUrl) {
-      throw new Error('RAG database configuration is missing.');
+      throw new Error('PostgreSQL database configuration is missing.');
     }
     if (!this.pool) {
       this.pool = this.createPool({
         connectionString: this.config.databaseUrl,
+        ...(this.config.statementTimeoutMs ? { statement_timeout: this.config.statementTimeoutMs } : {}),
         connectionTimeoutMillis: this.config.connectionTimeoutMs,
         max: this.config.maxPoolSize,
         ssl: this.config.ssl ? { rejectUnauthorized: true } : undefined,

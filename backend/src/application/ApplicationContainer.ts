@@ -78,7 +78,8 @@ import { ActivityStreamHub } from './realtime/ActivityStreamHub.js';
 import { AuthService } from './auth/AuthService.js';
 import { createAuditLogRepository } from '../infrastructure/persistence/createAuditLogRepository.js';
 import { createProjectRepository } from '../infrastructure/persistence/createProjectRepository.js';
-import type { PersistenceDriver } from '../config.js';
+import { persistenceDriverFor, projectDatabaseConfig } from '../config.js';
+import { PostgresConnection } from '../infrastructure/database/PostgresConnection.js';
 
 // ─── Cross-cutting subscribers (Sprint 3 integration) ───
 import { CacheInvalidationService } from '../domain/events/CacheInvalidationService.js';
@@ -120,15 +121,13 @@ import { TestCaseVersionService } from './requirements/TestCaseVersionService.js
  */
 export class ApplicationContainer {
   readonly testCaseVersionService = new TestCaseVersionService();
-  private readonly persistenceDriver: PersistenceDriver = (() => {
-    const raw = (process.env.PERSISTENCE_DRIVER || 'json').toLowerCase();
-    if (raw === 'memory' || raw === 'sqlite') return raw;
-    return 'json';
-  })();
+  private readonly persistenceDriver = persistenceDriverFor(process.env);
+  readonly projectDatabase = this.persistenceDriver === 'postgres'
+    ? new PostgresConnection(projectDatabaseConfig(process.env)) : undefined;
 
   private readonly dbPath = process.env.DB_PATH || './data/testforge.db';
 
-  readonly projectRepository = createProjectRepository(this.persistenceDriver, this.dbPath);
+  readonly projectRepository = createProjectRepository(this.persistenceDriver, this.dbPath, this.projectDatabase);
 
   // ─── EventBus ──────────────────────────────────────────
   readonly eventBus = new EventBus();

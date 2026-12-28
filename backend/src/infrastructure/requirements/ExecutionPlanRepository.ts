@@ -1,9 +1,8 @@
+import { workspaceDirectories, readJsonArray, writeJsonArray } from '../persistence/WorkspaceStore.js';
 // ExecutionPlanRepository - File-based repository implementation
-import * as fs from 'fs';
 import * as path from 'path';
 import { ExecutionPlanEntity } from '../../domain/requirements/ExecutionPlanEntity.js';
 import { EventPublisher } from '../../application/EventPublisher.js';
-import { readJsonArray, writeJsonArray } from '../persistence/JsonFileStore.js';
 
 function getDataRoot(): string {
   return path.join(process.cwd(), 'data', 'execution-plans');
@@ -20,15 +19,7 @@ export class ExecutionPlanRepository {
     return path.join(this.getProjectDir(projectId), 'plans.json');
   }
 
-  private ensureProjectDir(projectId: string): void {
-    const dir = this.getProjectDir(projectId);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-  }
-
   async create(plan: ExecutionPlanEntity): Promise<ExecutionPlanEntity> {
-    this.ensureProjectDir(plan.projectId);
     const filePath = this.getPlansFilePath(plan.projectId);
     const items = await this.readAllRecords(plan.projectId);
     items.push(plan);
@@ -43,7 +34,7 @@ export class ExecutionPlanRepository {
   }
 
   async update(id: string, data: Partial<ExecutionPlanEntity>): Promise<ExecutionPlanEntity> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const items = await this.readAllRecords(projectId);
       const index = items.findIndex(p => p.id === id);
@@ -66,7 +57,7 @@ export class ExecutionPlanRepository {
   }
 
   async delete(id: string): Promise<void> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const items = await this.readAllRecords(projectId);
       const plan = items.find(p => p.id === id);
@@ -86,7 +77,7 @@ export class ExecutionPlanRepository {
   }
 
   async findById(id: string): Promise<ExecutionPlanEntity | null> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const items = await this.readPlans(projectId);
       const plan = items.find(p => p.id === id);
@@ -96,7 +87,7 @@ export class ExecutionPlanRepository {
   }
 
   async findByRequirement(requirementId: string): Promise<ExecutionPlanEntity[]> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     const results: ExecutionPlanEntity[] = [];
     for (const projectId of projectIds) {
       const items = await this.readPlans(projectId);
@@ -107,7 +98,7 @@ export class ExecutionPlanRepository {
   }
 
   async findByTestDesign(testDesignId: string): Promise<ExecutionPlanEntity | null> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const items = await this.readPlans(projectId);
       const plan = items.find(p => p.testDesignId === testDesignId);
@@ -122,21 +113,13 @@ export class ExecutionPlanRepository {
   }
 
   async list(): Promise<ExecutionPlanEntity[]> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     const allItems: ExecutionPlanEntity[] = [];
     for (const projectId of projectIds) {
       const items = await this.readPlans(projectId);
       allItems.push(...items);
     }
     return allItems;
-  }
-
-  private listProjectIds(): string[] {
-    if (!fs.existsSync(getDataRoot())) return [];
-    return fs.readdirSync(getDataRoot()).filter(name => {
-      const fullPath = path.join(getDataRoot(), name);
-      return fs.statSync(fullPath).isDirectory();
-    });
   }
 
   private async readPlans(projectId: string): Promise<ExecutionPlanEntity[]> {

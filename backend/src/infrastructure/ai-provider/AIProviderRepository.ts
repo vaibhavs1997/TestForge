@@ -1,14 +1,13 @@
+import { workspaceDirectories, readJsonArray, updateJsonArray } from '../persistence/WorkspaceStore.js';
 import { randomUUID } from 'node:crypto';
 import type { SecretStore } from '../../domain/security/SecretStore.js';
 import { LocalSecretStore } from '../security/LocalSecretStore.js';
 // AIProviderRepository - Infrastructure implementation for AI Provider Framework
 // Uses the same locked JSON persistence pattern as the other project repositories.
 
-import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { AIProviderEntity } from '../../domain/ai-provider/index.js';
 import type { AIProviderType, AIProviderRepository } from '../../domain/ai-provider/index.js';
-import { readJsonArray, updateJsonArray } from '../persistence/JsonFileStore.js';
 
 function getDataRoot(): string {
   return path.join(process.cwd(), 'data', 'ai-providers');
@@ -36,17 +35,10 @@ export class FileAIProviderRepository implements AIProviderRepository {
   }
 
   async migrateSecrets(): Promise<void> {
-    for (const projectId of this.listProjectIds()) await this.readProject(projectId);
+    for (const projectId of await workspaceDirectories(getDataRoot())) await this.readProject(projectId);
   }
   private getProjectFilePath(projectId: string): string {
     return path.join(getDataRoot(), projectId, 'providers.json');
-  }
-
-  private listProjectIds(): string[] {
-    if (!fs.existsSync(getDataRoot())) return [];
-    return fs.readdirSync(getDataRoot(), { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => entry.name);
   }
 
   private async readProject(projectId: string): Promise<AIProviderEntity[]> {
@@ -67,7 +59,7 @@ export class FileAIProviderRepository implements AIProviderRepository {
   }
 
   async findById(id: string): Promise<AIProviderEntity | null> {
-    for (const projectId of this.listProjectIds()) {
+    for (const projectId of await workspaceDirectories(getDataRoot())) {
       const provider = (await this.readProject(projectId)).find((item) => item.id === id);
       if (provider) return provider;
     }
@@ -97,12 +89,12 @@ export class FileAIProviderRepository implements AIProviderRepository {
   }
 
   async findByType(type: AIProviderType): Promise<AIProviderEntity[]> {
-    const providers = await Promise.all(this.listProjectIds().map((projectId) => this.readProject(projectId)));
+    const providers = await Promise.all((await workspaceDirectories(getDataRoot())).map((projectId) => this.readProject(projectId)));
     return providers.flat().filter((provider) => provider.provider === type);
   }
 
   async list(): Promise<AIProviderEntity[]> {
-    const providers = await Promise.all(this.listProjectIds().map((projectId) => this.readProject(projectId)));
+    const providers = await Promise.all((await workspaceDirectories(getDataRoot())).map((projectId) => this.readProject(projectId)));
     return providers.flat();
   }
 

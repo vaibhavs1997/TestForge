@@ -1,7 +1,8 @@
 import './config/bootstrapEnv.js';
+import { executionRole, workerConcurrency } from './application/jobs/ExecutionRole.js';
 import { existsSync } from 'node:fs';
 import { checkProjectDatabase } from './infrastructure/project/ProjectMigration.js';
-import { acquireRuntimeStorageLock } from './infrastructure/persistence/RuntimeStorageLock.js';
+import { acquireRuntimeStorageLock, acquireWorkerStorageLock } from './infrastructure/persistence/RuntimeStorageLock.js';
 import { createProjectResourceAuthorizer } from './interfaces/middleware/projectResourceAccess.js';
 // External libraries
 import express from 'express';
@@ -44,6 +45,8 @@ import { validateConfig } from './config.js';
 import { BackupService } from './interfaces/backup/BackupService.js';
 import { createBackupRoutes } from './interfaces/backup/BackupRoutes.js';
 import { errorHandler, notFoundHandler } from './interfaces/middleware/ErrorHandler.js';
+import { setTeamLookup } from './interfaces/middleware/projectAccess.js';
+import { projectTeamRoutes } from './interfaces/project/ProjectTeamRoutes.js';
 import { authenticate, authorizeProject, setProjectAccessLookup, assertGlobalAccess } from './interfaces/middleware/auth.js';
 import { asyncHandler, setProjectResourceAuthorizer } from './interfaces/middleware/AsyncHandler.js';
 import { createSuccessResponse } from './shared/ApiResponse.js';
@@ -65,7 +68,11 @@ import { createKnowledgeSearchRoutes } from './interfaces/knowledge/KnowledgeSea
 
 
 async function bootstrap(): Promise<void> {
+  const role = executionRole(process.env);
+  if (role === 'worker') throw new Error('Use the dedicated worker entry point.');
+  workerConcurrency(process.env);
   const releaseStorage = await acquireRuntimeStorageLock();
+  const releaseWorker = role === 'embedded' ? await acquireWorkerStorageLock() : undefined;
   let config;
   try {
     config = validateConfig();
@@ -76,6 +83,9 @@ async function bootstrap(): Promise<void> {
 
   if (container.projectDatabase) {
     await checkProjectDatabase(container.projectDatabase, true);
+    await container.workspaceStore.initialize();
+    await container.jobStorage.initialize();
+    if (role === 'api' && (await container.projectDatabase.query('SELECT version FROM testforge.project_registry')).rows[0]?.version !== 3) throw new Error('Separate roles require registry version 3.');
   } else if (existsSync('data/projects/postgres-volume-id')) {
     throw new Error('This data volume is bound to PostgreSQL. Refusing to start with a file registry.');
   }
@@ -171,6 +181,7 @@ async function bootstrap(): Promise<void> {
   app.use('/api', createAuthRoutes(container.authService));
 
   app.use('/api', authenticate);
+  setTeamLookup((project, auth) => container.projectTeams.role(project, auth));
   setProjectAccessLookup(async (projectId) => {
     const p = await container.projectModule.repository.findById(projectId);
     return p ? { ownerId: p.ownerId, tenantId: p.tenantId } : null;
@@ -227,6 +238,7 @@ async function bootstrap(): Promise<void> {
 
   app.use('/api', createActivityStreamRoutes(container.activityStreamHub));
   app.use('/api', projectRoutes);
+  app.use('/api/projects', projectTeamRoutes);
 
   const serverStartTime = Date.now();
 
@@ -328,7 +340,7 @@ async function bootstrap(): Promise<void> {
   app.use('/api', createBackupRoutes(backupService));
 
   // Initialize Webhook module
-  registerWebhookModule(app);
+  registerWebhookModule(app, container.workspaceStore);
 
   // ── 404 Not Found Handler ───────────────────────────────────────────────────
   // Must be before error handler middleware
@@ -340,7 +352,7 @@ async function bootstrap(): Promise<void> {
 
   await container.aiProviderRepository.migrateSecrets();
   container.schedulerService.start();
-  container.durableJobWorker.start();
+  if (role === 'embedded') container.durableJobWorker.start();
   const server = app.listen({ port, host: process.env.TESTFORGE_BIND_HOST || undefined }, () => {
     logger.info(`Server running on port ${port} (${config.nodeEnv})`, {
       version: config.version,
@@ -363,13 +375,15 @@ async function bootstrap(): Promise<void> {
     logger.warn(`Received ${signal}. Shutting down gracefully...`);
 
     container.activityStreamHub.stop();
-    container.schedulerService.stop();
+    const schedulerDrained = container.schedulerService.stop();
     const drained = container.durableJobWorker.stop();
     server.close(async () => {
+      await schedulerDrained;
       await drained;
       await disconnectMongo();
       await ragConnection.close();
       await container.projectDatabase?.close();
+      await releaseWorker?.();
       await releaseStorage();
       logger.info('HTTP server closed.');
       process.exit(0);

@@ -1,3 +1,4 @@
+import type { StoredEntity } from '../persistence/WorkspaceStore.js';
 // PluginRepository - Infrastructure implementation for Plugin Framework
 // Uses in-memory storage. Can be swapped for DB implementation.
 
@@ -6,6 +7,14 @@ import type { PluginRepository } from '../../domain/plugin/index.js';
 
 export class InMemoryPluginRepository implements PluginRepository {
   private plugins: Map<string, PluginEntity> = new Map();
+
+  storedEntities(): StoredEntity[] {
+    return Array.from(this.plugins.values(), entity => ({ slot: 'plugins', entity }));
+  }
+
+  async restoreEntities(rows: StoredEntity[]) {
+    for (const row of rows) await this.create(row.entity as PluginEntity);
+  }
 
   async create(plugin: PluginEntity): Promise<PluginEntity> {
     this.plugins.set(plugin.id, plugin);

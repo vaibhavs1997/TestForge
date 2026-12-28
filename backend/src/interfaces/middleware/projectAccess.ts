@@ -1,3 +1,4 @@
+import type { TeamRole } from '../../application/project/ProjectTeamService.js';
 import type { Request } from 'express';
 import type { ProjectRecord } from '../../domain/project/ProjectRecord.js';
 import { getAuthConfig } from '../../config.js';
@@ -62,18 +63,24 @@ export function filterProjectsForAuth(
   });
 }
 
-export async function canAccessProject(
-  project: ProjectRecord | null,
-  auth: AuthContext | undefined,
-): Promise<boolean> {
-  const authConfig = getAuthConfig();
-  if (!authConfig.enabled || !auth) {
-    return true;
-  }
-  if (!project) return false;
-  if (hasGlobalProjectAccess(auth)) return true;
+export async function canAccessProject(project: ProjectRecord | null, auth: AuthContext | undefined): Promise<boolean> {
+  if (!getAuthConfig().enabled) return true;
+  return !!project && !!await projectPermission(project, auth);
+}
 
-  if (isProjectIdInAuthScope(auth, project.id)) return true;
-  if (isProjectOwnedBySubject(project, auth.subject)) return true;
-  return false;
+type TeamLookup = (project: ProjectRecord, auth: AuthContext) => Promise<TeamRole | null>;
+let teamLookup: TeamLookup | undefined;
+export function setTeamLookup(lookup: TeamLookup) { teamLookup = lookup; }
+
+export async function projectPermission(project: ProjectRecord, auth: AuthContext | undefined): Promise<TeamRole | null> {
+  if (!getAuthConfig().enabled) return 'admin';
+  if (!auth) return null;
+  if (hasGlobalProjectAccess(auth) || isProjectIdInAuthScope(auth, project.id) ||
+       (isProjectOwnedBySubject(project, auth.subject) && (!project.tenantId || project.tenantId === auth.tenantId))) return 'admin';
+  return await teamLookup?.(project, auth) ?? null;
+}
+
+export async function visibleProjects(projects: ProjectRecord[], auth: AuthContext | undefined) {
+  const allowed = await Promise.all(projects.map(p => canAccessProject(p, auth)));
+  return projects.filter((_, index) => allowed[index]);
 }

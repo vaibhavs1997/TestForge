@@ -1,7 +1,7 @@
 import { loadEnv } from '../src/config/loadEnv.js';
-import { acquireRuntimeStorageLock } from '../src/infrastructure/persistence/RuntimeStorageLock.js';
+import { acquireMaintenanceStorageLock } from '../src/infrastructure/persistence/RuntimeStorageLock.js';
 loadEnv();
-const release = await acquireRuntimeStorageLock();
+const release = await acquireMaintenanceStorageLock();
 try {
   const { BackupService } = await import('../src/interfaces/backup/BackupService.js');
   const service = new BackupService({ offline: true });

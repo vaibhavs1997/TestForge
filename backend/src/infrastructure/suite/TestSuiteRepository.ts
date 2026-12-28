@@ -1,8 +1,7 @@
+import { workspaceDirectories, readJsonArray, writeJsonArray } from '../persistence/WorkspaceStore.js';
 // TestSuiteRepository - File-based repository implementation for Test Suite Management
-import * as fs from 'fs';
 import * as path from 'path';
 import { TestSuiteEntity } from '../../domain/suite/TestSuiteEntity.js';
-import { readJsonArray, writeJsonArray } from '../persistence/JsonFileStore.js';
 
 function getDataRoot(): string {
   return path.join(process.cwd(), 'data', 'test-suites');
@@ -17,15 +16,7 @@ export class TestSuiteRepository {
     return path.join(this.getProjectDir(projectId), 'suites.json');
   }
 
-  private ensureProjectDir(projectId: string): void {
-    const dir = this.getProjectDir(projectId);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-  }
-
   async create(suite: TestSuiteEntity): Promise<TestSuiteEntity> {
-    this.ensureProjectDir(suite.projectId);
     const filePath = this.getSuitesFilePath(suite.projectId);
     const items = await this.readSuites(suite.projectId);
     items.push(suite);
@@ -34,7 +25,7 @@ export class TestSuiteRepository {
   }
 
   async update(id: string, data: Partial<TestSuiteEntity>): Promise<TestSuiteEntity> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const items = await this.readSuites(projectId);
       const index = items.findIndex(s => s.id === id);
@@ -50,7 +41,7 @@ export class TestSuiteRepository {
   }
 
   async delete(id: string): Promise<void> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const items = await this.readSuites(projectId);
       const filtered = items.filter(s => s.id !== id);
@@ -63,7 +54,7 @@ export class TestSuiteRepository {
   }
 
   async findById(id: string): Promise<TestSuiteEntity | null> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const items = await this.readSuites(projectId);
       const suite = items.find(s => s.id === id);
@@ -77,21 +68,13 @@ export class TestSuiteRepository {
   }
 
   async list(): Promise<TestSuiteEntity[]> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     const allItems: TestSuiteEntity[] = [];
     for (const projectId of projectIds) {
       const items = await this.readSuites(projectId);
       allItems.push(...items);
     }
     return allItems;
-  }
-
-  private listProjectIds(): string[] {
-    if (!fs.existsSync(getDataRoot())) return [];
-    return fs.readdirSync(getDataRoot()).filter(name => {
-      const fullPath = path.join(getDataRoot(), name);
-      return fs.statSync(fullPath).isDirectory();
-    });
   }
 
   private async readSuites(projectId: string): Promise<TestSuiteEntity[]> {

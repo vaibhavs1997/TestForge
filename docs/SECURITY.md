@@ -43,7 +43,7 @@ Non-development `/api` requests use an in-memory IP rate limiter (100 requests p
 
 ## Backup and restore operations
 
-Stop the server before offline maintenance. From the repository root, run `npm run backup:create --workspace=backend` or `npm run backup:restore --workspace=backend -- <backup-id>`. The server and maintenance commands share a single-node storage lock. The HTTP restore endpoint refuses live replacement. Online JSON snapshots fail if a storage lock is active; SQLite WAL/journal snapshots require the offline command. MongoDB and optional PostgreSQL require their own database backups. An external DB_PATH outside the application data directory is rejected by file backup creation.
+Stop the server before offline maintenance. From the repository root, run `npm run backup:create --workspace=backend` or `npm run backup:restore --workspace=backend -- <backup-id>`. The server and maintenance commands share a single-node storage lock. The HTTP restore endpoint refuses live replacement. Online JSON snapshots fail if a storage lock is active; SQLite WAL/journal snapshots require the offline command. MongoDB and optional PostgreSQL require their own database backups. After the [workspace upgrade](POSTGRES_WORKSPACES.md), coordinate PostgreSQL and volume snapshots while offline. Protect both copies of the workspace data, including legacy JSON files. An external DB_PATH outside the application data directory is rejected by file backup creation.
 
 Raw backups preserve exact bytes, including the encrypted secret store and any development key file. Treat the entire backup as sensitive, restrict filesystem access, and encrypt deployment/off-host storage. In production the external secret-store key must be restored separately. Never share raw backups as project exports. Legacy redacted backups cannot be restored as recoverable snapshots.
 
@@ -56,3 +56,9 @@ separate migration account with DDL privileges. Staging and production enforce v
 TLS. Preserve the volume binding and original JSON file. Back up the registry database
 and the application volume together while writes are stopped. File snapshots alone
 cannot restore the PostgreSQL registry. See [the migration guide](POSTGRES_PROJECTS.md).
+
+For version 3, protect the job payload tables and coordinate database and volume backups. See [job migration and recovery](POSTGRES_JOBS.md).
+
+Separate execution workers share the application volume and secrets. Restrict access to both processes and stop both before offline maintenance. See [worker deployment](EXECUTION_WORKER.md).
+
+Project-scoped team roles and API usage are documented in [Project teams](PROJECT_TEAMS.md).

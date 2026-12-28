@@ -1,22 +1,16 @@
+import { workspaceDirectories, readJsonArray, writeJsonArray } from '../persistence/WorkspaceStore.js';
 // File-backed execution profile repository. Profiles must survive restarts so
 // an approved suite can reliably be run with its intended configuration.
-import * as fs from 'fs';
 import * as path from 'path';
 import { randomUUID } from 'node:crypto';
 import { IExecutionProfileRepository } from '../../domain/execution/ExecutionProfileRepository.js';
 import { ExecutionProfileEntity } from '../../domain/execution/ExecutionProfileEntity.js';
-import { readJsonArray, writeJsonArray } from '../persistence/JsonFileStore.js';
 
 const getDataRoot = () => path.join(process.cwd(), 'data', 'execution-profiles');
 
 export class ExecutionProfileRepository implements IExecutionProfileRepository {
   private getFilePath(projectId: string): string {
     return path.join(getDataRoot(), projectId, 'profiles.json');
-  }
-
-  private ensureProjectDir(projectId: string): void {
-    const directory = path.dirname(this.getFilePath(projectId));
-    if (!fs.existsSync(directory)) fs.mkdirSync(directory, { recursive: true });
   }
 
   private async read(projectId: string): Promise<ExecutionProfileEntity[]> {
@@ -32,14 +26,13 @@ export class ExecutionProfileRepository implements IExecutionProfileRepository {
       profile.runtimeVariableReset, profile.datasetSelectionStrategy, profile.tags,
       profile.enabled, profile.isDefault, now, now,
     );
-    this.ensureProjectDir(profile.projectId);
     const profiles = await this.read(profile.projectId);
     await writeJsonArray(this.getFilePath(profile.projectId), [...profiles, entity]);
     return entity;
   }
 
   async update(id: string, data: Partial<Omit<ExecutionProfileEntity, 'id' | 'projectId' | 'createdAt'>>): Promise<ExecutionProfileEntity> {
-    for (const projectId of this.listProjectIds()) {
+    for (const projectId of await workspaceDirectories(getDataRoot())) {
       const profiles = await this.read(projectId);
       const index = profiles.findIndex((profile) => profile.id === id);
       if (index < 0) continue;
@@ -53,7 +46,7 @@ export class ExecutionProfileRepository implements IExecutionProfileRepository {
   }
 
   async delete(id: string): Promise<void> {
-    for (const projectId of this.listProjectIds()) {
+    for (const projectId of await workspaceDirectories(getDataRoot())) {
       const profiles = await this.read(projectId);
       const next = profiles.filter((profile) => profile.id !== id);
       if (next.length === profiles.length) continue;
@@ -63,7 +56,7 @@ export class ExecutionProfileRepository implements IExecutionProfileRepository {
   }
 
   async findById(id: string): Promise<ExecutionProfileEntity | null> {
-    for (const projectId of this.listProjectIds()) {
+    for (const projectId of await workspaceDirectories(getDataRoot())) {
       const profile = (await this.read(projectId)).find((candidate) => candidate.id === id);
       if (profile) return profile;
     }
@@ -82,10 +75,6 @@ export class ExecutionProfileRepository implements IExecutionProfileRepository {
     return (await this.read(projectId)).some((profile) => profile.name.toLowerCase() === name.toLowerCase());
   }
 
-  private listProjectIds(): string[] {
-    if (!fs.existsSync(getDataRoot())) return [];
-    return fs.readdirSync(getDataRoot()).filter((name) => fs.statSync(path.join(getDataRoot(), name)).isDirectory());
-  }
 }
 
 export default ExecutionProfileRepository;

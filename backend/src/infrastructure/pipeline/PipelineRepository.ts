@@ -1,9 +1,8 @@
+import { pipelineFiles, removePipeline, readJsonFile, writeJsonFile } from '../persistence/WorkspaceStore.js';
 // PipelineRepository - File-based repository implementation
-import * as fs from 'fs';
 import * as path from 'path';
 import { PipelineRepository } from '../../domain/pipeline/PipelineRepository.js';
 import { PipelineEntity, PipelineStage, PipelineStatus, StageResult } from '../../domain/pipeline/PipelineEntity.js';
-import { readJsonFile, writeJsonFile } from '../persistence/JsonFileStore.js';
 
 function getDataRoot(): string {
   return path.join(process.cwd(), 'data', 'pipelines');
@@ -14,14 +13,7 @@ export class PipelineRepositoryImpl implements PipelineRepository {
     return path.join(getDataRoot(), `${id}.json`);
   }
 
-  private ensureDataDir(): void {
-    if (!fs.existsSync(getDataRoot())) {
-      fs.mkdirSync(getDataRoot(), { recursive: true });
-    }
-  }
-
   async create(pipeline: PipelineEntity): Promise<PipelineEntity> {
-    this.ensureDataDir();
     const filePath = this.getPipelineFilePath(pipeline.id);
     await writeJsonFile(filePath, pipeline);
     return pipeline;
@@ -33,8 +25,7 @@ export class PipelineRepositoryImpl implements PipelineRepository {
   }
 
   async findByProject(projectId: string): Promise<PipelineEntity[]> {
-    if (!fs.existsSync(getDataRoot())) return [];
-    const files = fs.readdirSync(getDataRoot()).filter(f => f.endsWith('.json'));
+    const files = await pipelineFiles(getDataRoot(), projectId);
     const pipelines: PipelineEntity[] = [];
     for (const file of files) {
       const filePath = path.join(getDataRoot(), file);
@@ -85,9 +76,7 @@ export class PipelineRepositoryImpl implements PipelineRepository {
 
   async delete(id: string): Promise<boolean> {
     const filePath = this.getPipelineFilePath(id);
-    if (!fs.existsSync(filePath)) return false;
-    fs.unlinkSync(filePath);
-    return true;
+    return removePipeline(filePath);
   }
 }
 

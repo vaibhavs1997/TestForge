@@ -4,7 +4,7 @@ import { GenerateReport } from '../../application/report/GenerateReport.js';
 import { ManageReports } from '../../application/report/ManageReports.js';
 import { PublishReportToJira } from '../../application/report/PublishReportToJira.js';
 import { createSuccessResponse } from "../../shared/ApiResponse.js";
-import { assertProjectAccess } from '../middleware/auth.js';
+import { assertProjectAccess, requiredPermission } from '../middleware/auth.js';
 import { getAuthConfig } from '../../config.js';
 import type { ReportEntity } from '../../domain/report/ReportEntity.js';
 export class ReportController {
@@ -15,7 +15,7 @@ export class ReportController {
     ) { }
     async generateReport(req: Request, res: Response): Promise<void> {
         const { projectId, executionRunId } = req.params;
-        await assertProjectAccess(projectId, req.auth);
+        await assertProjectAccess(projectId, req.auth, requiredPermission(req.method, req.originalUrl.split('?')[0]));
         const { suiteId } = req.body;
         const report = await this.generateReportUseCase.generate(executionRunId, suiteId);
         res.status(201).json(createSuccessResponse(report));
@@ -23,14 +23,14 @@ export class ReportController {
     async getReport(req: Request, res: Response): Promise<void> {
         const { reportId } = req.params;
         const report = await this.manageReportsUseCase.get(reportId);
-        await assertProjectAccess(report.projectId, req.auth);
+        await assertProjectAccess(report.projectId, req.auth, requiredPermission(req.method, req.originalUrl.split('?')[0]));
         res.status(200).json(createSuccessResponse(report));
     }
     async listReports(req: Request, res: Response): Promise<void> {
         const { projectId } = req.params;
         const { suiteId } = req.query;
         let reports: ReportEntity[];
-        if (projectId) await assertProjectAccess(projectId, req.auth);
+        if (projectId) await assertProjectAccess(projectId, req.auth, requiredPermission(req.method, req.originalUrl.split('?')[0]));
         if (!projectId && getAuthConfig().enabled && req.auth?.projectIds !== '*') {
             reports = [];
         } else if (suiteId) {
@@ -52,14 +52,14 @@ export class ReportController {
     async deleteReport(req: Request, res: Response): Promise<void> {
         const { reportId } = req.params;
         const report = await this.manageReportsUseCase.get(reportId);
-        await assertProjectAccess(report.projectId, req.auth);
+        await assertProjectAccess(report.projectId, req.auth, requiredPermission(req.method, req.originalUrl.split('?')[0]));
         await this.manageReportsUseCase.delete(reportId);
         res.status(204).send();
     }
     async publishToJira(req: Request, res: Response): Promise<void> {
         const { reportId } = req.params;
         const report = await this.manageReportsUseCase.get(reportId);
-        await assertProjectAccess(report.projectId, req.auth);
+        await assertProjectAccess(report.projectId, req.auth, requiredPermission(req.method, req.originalUrl.split('?')[0]));
         const { issueKey } = req.body as { issueKey?: string };
         const result = await this.publishReportToJiraUseCase.execute({ reportId, issueKey });
         res.status(200).json(createSuccessResponse(result));

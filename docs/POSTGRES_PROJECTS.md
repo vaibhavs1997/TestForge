@@ -1,7 +1,7 @@
 # Phase 2.1 — PostgreSQL project registry
 
 This opt-in driver stores project names, IDs, keys, status, ownership, tenant IDs
-and timestamps in PostgreSQL. All remaining module files, encrypted secrets,
+and timestamps in PostgreSQL. Before the optional [workspace upgrade](POSTGRES_WORKSPACES.md), all remaining module files, encrypted secrets,
 scheduler leases and durable jobs still require the original volume and a single
 backend. The default is JSON. Existing SQLite project registries require a separate
 migration and must stay on SQLite for now.

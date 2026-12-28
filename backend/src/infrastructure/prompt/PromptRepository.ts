@@ -1,3 +1,4 @@
+import type { StoredEntity } from '../persistence/WorkspaceStore.js';
 // PromptRepository - In-memory implementation of Prompt Repository
 // Persists PromptEntity and PromptTemplateEntity in memory.
 // Can be swapped for DB/file-based implementation.
@@ -28,6 +29,22 @@ export class PromptRepository implements IPromptRepository {
   }
 
   // ---- Prompt persistence ----
+  storedEntities(): StoredEntity[] {
+    this.ensureSeeded();
+    return [
+      ...Array.from(this.prompts.values(), entity => ({ slot: 'prompts', entity })),
+      ...Array.from(this.templates.values(), entity => ({ slot: 'templates', entity })),
+    ];
+  }
+
+  async restoreEntities(rows: StoredEntity[]) {
+    this.seeded = rows.length > 0;
+    for (const row of rows) {
+      if (row.slot === 'templates') await this.createTemplate(row.entity as PromptTemplateEntity);
+      else await this.createPrompt(row.entity as PromptEntity);
+    }
+  }
+
   async createPrompt(prompt: PromptEntity): Promise<PromptEntity> {
     this.prompts.set(prompt.id, prompt);
 

@@ -1,3 +1,4 @@
+import { requiredPermission } from '../middleware/auth.js';
 // Backup & Restore Routes
 import { Router } from 'express';
 import multer from 'multer';
@@ -73,7 +74,7 @@ export function createBackupRoutes(backupService: BackupService): Router {
   // Export a project
   router.post('/projects/:projectId/export', async (req, res) => {
     try {
-      await assertProjectAccess(req.params.projectId, req.auth);
+      await assertProjectAccess(req.params.projectId, req.auth, requiredPermission(req.method, req.originalUrl.split('?')[0]));
       const { projectName } = req.body;
       const result = await backupService.exportProject(req.params.projectId, projectName || req.params.projectId);
       res.download(result.path, (err) => {

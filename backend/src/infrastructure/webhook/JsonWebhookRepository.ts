@@ -2,7 +2,7 @@ import * as path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { WebhookEntity } from '../../domain/webhook/WebhookEntity.js';
 import type { WebhookRepository } from '../../domain/webhook/WebhookRepository.js';
-import { readJsonArray, writeJsonArray } from '../persistence/JsonFileStore.js';
+import { readJsonArray, writeJsonArray } from '../persistence/WorkspaceStore.js';
 
 type StoredWebhook = WebhookEntity;
 

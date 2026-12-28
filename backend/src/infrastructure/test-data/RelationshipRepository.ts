@@ -1,3 +1,4 @@
+import type { StoredEntity } from '../persistence/WorkspaceStore.js';
 // RelationshipRepository - In-memory implementation of Relationship Repository
 
 import { randomUUID } from 'node:crypto';
@@ -9,25 +10,17 @@ export class RelationshipRepository implements IRelationshipRepository {
   private projectRelationships: Map<string, Set<string>> = new Map();
   private datasetRelationships: Map<string, Set<string>> = new Map();
 
-  async create(relationship: Omit<RelationshipEntity, 'id' | 'createdAt' | 'updatedAt'>): Promise<RelationshipEntity> {
-    const id = randomUUID();
-    const now = Date.now();
-    
-    const entity = new RelationshipEntity(
-      id,
-      relationship.projectId,
-      relationship.parentDatasetId,
-      relationship.childDatasetId,
-      relationship.relationshipType,
-      relationship.parentColumn,
-      relationship.childColumn,
-      relationship.cardinality,
-      relationship.enabled,
-      now,
-      now
-    );
+  storedEntities(): StoredEntity[] {
+    return Array.from(this.relationships.values(), entity => ({ slot: 'relationships', entity }));
+  }
 
-    this.relationships.set(id, entity);
+  async restoreEntities(rows: StoredEntity[]) {
+    for (const row of rows) this.indexRelationship(row.entity as RelationshipEntity);
+  }
+
+  private indexRelationship(relationship: RelationshipEntity) {
+    const { id } = relationship;
+    this.relationships.set(id, relationship);
 
     // Index by project
     if (!this.projectRelationships.has(relationship.projectId)) {
@@ -46,7 +39,27 @@ export class RelationshipRepository implements IRelationshipRepository {
       this.datasetRelationships.set(relationship.childDatasetId, new Set());
     }
     this.datasetRelationships.get(relationship.childDatasetId)!.add(id);
+  }
 
+  async create(relationship: Omit<RelationshipEntity, 'id' | 'createdAt' | 'updatedAt'>): Promise<RelationshipEntity> {
+    const id = randomUUID();
+    const now = Date.now();
+
+    const entity = new RelationshipEntity(
+      id,
+      relationship.projectId,
+      relationship.parentDatasetId,
+      relationship.childDatasetId,
+      relationship.relationshipType,
+      relationship.parentColumn,
+      relationship.childColumn,
+      relationship.cardinality,
+      relationship.enabled,
+      now,
+      now
+    );
+
+    this.indexRelationship(entity);
     return entity;
   }
 
@@ -148,7 +161,7 @@ export class RelationshipRepository implements IRelationshipRepository {
 
     while (queue.length > 0) {
       const current = queue.shift()!;
-      
+
       if (current === datasetId) {
         return true; // Circular reference found
       }

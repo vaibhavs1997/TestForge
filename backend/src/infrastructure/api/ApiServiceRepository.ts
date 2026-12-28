@@ -1,8 +1,7 @@
+import { workspaceDirectories, readJsonArray, writeJsonArray } from '../persistence/WorkspaceStore.js';
 // ApiServiceRepository - File-based repository implementation
-import * as fs from 'fs';
 import * as path from 'path';
 import { ApiServiceEntity } from '../../domain/api/ApiServiceEntity.js';
-import { readJsonArray, writeJsonArray } from '../persistence/JsonFileStore.js';
 
 function getDataRoot(): string {
   return path.join(process.cwd(), 'data', 'apis');
@@ -23,15 +22,7 @@ export class ApiServiceRepository {
     return path.join(this.getProjectDir(projectId), 'services.json');
   }
 
-  private ensureProjectDir(projectId: string): void {
-    const dir = this.getProjectDir(projectId);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-  }
-
   async create(service: ApiServiceEntity): Promise<ApiServiceEntity> {
-    this.ensureProjectDir(service.projectId);
     const filePath = this.getServicesFilePath(service.projectId);
     const services = await this.readServices(service.projectId);
     services.push(service);
@@ -41,7 +32,7 @@ export class ApiServiceRepository {
 
   async update(id: string, data: Partial<ApiServiceEntity>): Promise<ApiServiceEntity> {
     // Find the service across all projects
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const services = await this.readServices(projectId);
       const index = services.findIndex(s => s.id === id);
@@ -57,7 +48,7 @@ export class ApiServiceRepository {
   }
 
   async delete(id: string): Promise<void> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       if (await this.deleteInProject(projectId, id)) {
         return;
@@ -88,7 +79,7 @@ export class ApiServiceRepository {
   }
 
   async findById(id: string): Promise<ApiServiceEntity | null> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const services = await this.readServices(projectId);
       const service = services.find(s => s.id === id);
@@ -107,21 +98,13 @@ export class ApiServiceRepository {
   }
 
   async list(): Promise<ApiServiceEntity[]> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     const allServices: ApiServiceEntity[] = [];
     for (const projectId of projectIds) {
       const services = await this.readServices(projectId);
       allServices.push(...services);
     }
     return allServices;
-  }
-
-  private listProjectIds(): string[] {
-    if (!fs.existsSync(getDataRoot())) return [];
-    return fs.readdirSync(getDataRoot()).filter(name => {
-      const fullPath = path.join(getDataRoot(), name);
-      return fs.statSync(fullPath).isDirectory();
-    });
   }
 
   private async readServices(projectId: string): Promise<ApiServiceEntity[]> {

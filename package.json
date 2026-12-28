@@ -18,6 +18,7 @@
     "test:backend": "cd backend && npm test",
     "test": "npm run test:frontend && npm run test:backend",
     "test:e2e": "npm run build:backend && npm run build:frontend && node e2e/run-e2e.mjs",
+    "test:e2e:postgres": "npm run build && node e2e/run-e2e.mjs --postgres",
     "test:e2e:ui": "playwright test --ui",
     "build": "npm run build:backend && npm run build:frontend"
   },

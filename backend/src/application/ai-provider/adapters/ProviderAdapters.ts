@@ -124,20 +124,86 @@ function formatOpenAIError(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-export class ClaudeAdapter extends BaseAIProviderAdapter {
+type ProviderConfig = import('../../../domain/ai-provider/index.js').AIProviderConfig;
+type ProviderMessage = import('../../../domain/ai-provider/index.js').AIProviderMessage;
+type GenerateOptions = import('../../../domain/ai-provider/index.js').AIProviderGenerateOptions;
+
+abstract class StructuredVendorAdapter extends BaseAIProviderAdapter {
+  protected abstract endpoint: string;
+  protected abstract headers(config: ProviderConfig): Record<string,string>;
+  override readonly capability = 'LIVE' as const;
+  override validateConfiguration(config: ProviderConfig) {
+    return [...super.validateConfiguration(config), ...(!config.apiKey ? ['API key is required.'] : [])];
+  }
+  protected base(config: ProviderConfig) { return (config.endpoint || this.endpoint).replace(/\/+$/, ''); }
+  protected result(config: ProviderConfig, content: string, input: number, output: number) {
+    const inputCost = input / 1000 * this.inputCostPer1K, outputCost = output / 1000 * this.outputCostPer1K;
+    return { content, model: config.model, providerType: this.type,
+      usage: { promptTokens: input, completionTokens: output, totalTokens: input + output },
+      cost: { inputCost, outputCost, totalCost: inputCost + outputCost }, finished: true };
+  }
+  override async health(config: ProviderConfig) {
+    if (this.validateConfiguration(config).length) return { healthy: false, message: 'Invalid provider configuration.' };
+    try {
+      await secureHttpExecutor.execute({ url: this.base(config) + '/models/' + encodeURIComponent(config.model),
+        method: 'GET', headers: this.headers(config), timeout: Math.min(config.timeout || 3000, 3000) });
+      return { healthy: true, message: 'Provider model is reachable.' };
+    } catch { return { healthy: false, message: 'Provider model is unreachable.' }; }
+  }
+  protected check(config: ProviderConfig) {
+    const errors = this.validateConfiguration(config);
+    if (errors.length) throw new Error(errors.join('; '));
+  }
+}
+export class ClaudeAdapter extends StructuredVendorAdapter {
   readonly type: AIProviderType = 'Claude';
   readonly category = 'Claude';
   protected readonly defaultModel = 'claude-3-5-sonnet-20241022';
+  protected readonly endpoint = 'https://api.anthropic.com/v1';
   protected readonly inputCostPer1K = 0.003;
   protected readonly outputCostPer1K = 0.015;
+  protected headers(config: ProviderConfig) {
+    return { 'x-api-key': config.apiKey || '', 'anthropic-version': '2023-06-01', 'content-type': 'application/json' };
+  }
+  override async generate(config: ProviderConfig, messages: ProviderMessage[], options?: GenerateOptions) {
+    this.check(config);
+    try {
+      const { data } = await secureHttpExecutor.execute<any>({ url: this.base(config) + '/messages', method: 'POST',
+        headers: this.headers(config), timeout: config.timeout,
+        data: { model: config.model, max_tokens: options?.maxTokens ?? config.maxTokens ?? this.defaultMaxTokens,
+          temperature: options?.temperature ?? config.temperature,
+          system: messages.filter(m => m.role === 'system').map(m => m.content).join('\n'),
+          messages: messages.filter(m => m.role !== 'system').map(m => ({ role: m.role, content: m.content })) } });
+      const content = Array.isArray(data?.content) ? data.content.filter((c: any) => c.type === 'text').map((c: any) => c.text).join('') : '';
+      if (!content) throw new Error();
+      return { ...this.result(config, content, Number(data.usage?.input_tokens || 0), Number(data.usage?.output_tokens || 0)),
+        finished: data.stop_reason !== 'max_tokens' };
+    } catch { throw new Error('Claude generation failed.'); }
+  }
 }
-
-export class GeminiAdapter extends BaseAIProviderAdapter {
+export class GeminiAdapter extends StructuredVendorAdapter {
   readonly type: AIProviderType = 'Gemini';
   readonly category = 'Gemini';
   protected readonly defaultModel = 'gemini-1.5-pro';
+  protected readonly endpoint = 'https://generativelanguage.googleapis.com/v1beta';
   protected readonly inputCostPer1K = 0.00125;
   protected readonly outputCostPer1K = 0.005;
+  protected headers(config: ProviderConfig) { return { 'x-goog-api-key': config.apiKey || '', 'content-type': 'application/json' }; }
+  override async generate(config: ProviderConfig, messages: ProviderMessage[], options?: GenerateOptions) {
+    this.check(config);
+    try {
+      const { data } = await secureHttpExecutor.execute<any>({ url: this.base(config) + '/models/' + encodeURIComponent(config.model) + ':generateContent',
+        method: 'POST', headers: this.headers(config), timeout: config.timeout,
+        data: { systemInstruction: { parts: [{ text: messages.filter(m => m.role === 'system').map(m => m.content).join('\n') }] },
+          contents: messages.filter(m => m.role !== 'system').map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
+          generationConfig: { maxOutputTokens: options?.maxTokens ?? config.maxTokens, temperature: options?.temperature ?? config.temperature } } });
+      const candidate = data?.candidates?.[0];
+      const content = candidate?.content?.parts?.map((p: any) => p.text || '').join('');
+      if (!content) throw new Error();
+      return { ...this.result(config, content, Number(data.usageMetadata?.promptTokenCount || 0),
+        Number(data.usageMetadata?.candidatesTokenCount || 0)), finished: candidate.finishReason !== 'MAX_TOKENS' };
+    } catch { throw new Error('Gemini generation failed.'); }
+  }
 }
 
 // OllamaAdapter is implemented in OllamaAdapter.ts (real local API calls).

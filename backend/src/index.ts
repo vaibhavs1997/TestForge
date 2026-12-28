@@ -1,3 +1,4 @@
+import { qualityRoutes } from './interfaces/ai-provider/QualityRoutes.js';
 import { historyRoutes } from './interfaces/execution/HistoryRoutes.js';
 import { contractImpactRoutes } from './interfaces/api/ContractImpactRoutes.js';
 import { checkAuditStorage } from './infrastructure/audit/AuditHealth.js';
@@ -300,6 +301,7 @@ async function bootstrap(): Promise<void> {
     res.send(metrics.getMetrics());
   }));
 
+  app.use('/api', qualityRoutes);
   app.use('/api', historyRoutes);
   app.use('/api', contractImpactRoutes);
   app.use('/api', apiRoutes);

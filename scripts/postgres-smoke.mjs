@@ -32,7 +32,7 @@ const docker = (...args) => execFileSync('docker', args, {
 });
 const dist = resolve('backend/dist');
 const original = process.cwd();
-let db, server, containerId;
+let db, server, worker, containerId;
 async function stop() {
   if (!server || server.exitCode !== null || server.signalCode) return;
   const exited = once(server, 'exit');
@@ -205,8 +205,16 @@ try {
 
   const origin = 'http://127.0.0.1:' + httpPort;
   const headers = projects => ({ Authorization: 'Bearer ' + jwt.sign({ sub: 'smoke', projects }, env.TESTFORGE_JWT_SECRET) });
-  server = spawn(process.execPath, [join(dist, 'index.js')], { env, stdio: 'ignore', windowsHide: true });
+  server = spawn(process.execPath, [join(dist, 'index.js')], { env: { ...env, TESTFORGE_EXECUTION_ROLE: 'api' }, stdio: 'ignore', windowsHide: true });
   await eventually(async () => (await fetch(origin + '/ready')).ok);
+  worker = spawn(process.execPath, [join(dist, 'worker.js')], {
+    env: { ...env, TESTFORGE_EXECUTION_ROLE: 'worker' }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  let workerOutput = '';
+  worker.stdout.on('data', chunk => { workerOutput = (workerOutput + chunk).slice(-4000); });
+  await eventually(() => workerOutput.includes('Execution worker started.') && worker.exitCode === null);
+  const duplicate = spawnSync(process.execPath, [join(dist, 'worker.js')], {
+    env: { ...env, TESTFORGE_EXECUTION_ROLE: 'worker' }, timeout: 10000, windowsHide: true });
+  assert.equal(duplicate.status, 1);
   const url = origin + '/api/projects/' + project.id;
   assert.equal((await fetch(url)).status, 401);
   assert.ok([403,404].includes((await fetch(url, { headers: headers(['unrelated']) })).status));
@@ -224,6 +232,7 @@ try {
   assert.equal((await fetch(origin + '/ready')).status, 200);
   console.log('PostgreSQL migration, rollback, concurrent writes, ownership, access and readiness passed.');
 } finally {
+  if (worker && worker.exitCode === null && !worker.signalCode) { const done = once(worker, 'exit'); worker.kill(); await done; }
   await stop();
   await db?.close();
   process.chdir(original);

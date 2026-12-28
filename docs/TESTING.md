@@ -70,3 +70,5 @@ table behavior. The normal Playwright run still exercises JSON. Run
 16 database with authentication and local development TLS settings.
 
 The PostgreSQL smoke test also exercises job deduplication, competing claims, lease ownership, retries and scheduler lease expiry. PostgreSQL browser tests use registry version 3.
+
+The split-process PostgreSQL browser gate runs with `node e2e/run-e2e.mjs --postgres --split` after building.

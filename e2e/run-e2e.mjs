@@ -13,6 +13,8 @@ const servers = [];
 const args = process.argv.slice(2);
 const postgres = args[0] === '--postgres';
 if (postgres) args.shift();
+const split = args[0] === '--split';
+if (split) { args.shift(); if (!postgres) throw new Error('Split mode requires --postgres'); }
 let containerId;
 async function database() {
   const password = randomBytes(32).toString('hex');
@@ -67,13 +69,21 @@ try {
   const storage = postgres ? await database() : { NODE_ENV: 'production', TESTFORGE_E2E_POSTGRES: 'false' };
   Object.assign(environment, storage);
   const backend = start([join(root,'e2e/backend-server.mjs')], root, {
-    ...storage, PORT:'3100', CORS_ORIGIN:'http://127.0.0.1:3101', RATE_LIMIT_ENABLED:'false',
+    ...storage, TESTFORGE_EXECUTION_ROLE: split ? 'api' : 'embedded', PORT:'3100', CORS_ORIGIN:'http://127.0.0.1:3101', RATE_LIMIT_ENABLED:'false',
     TESTFORGE_JWT_SECRET:'e2e-only-jwt-secret-not-for-production',
     TESTFORGE_SECRET_STORE_KEY:'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=',
     TESTFORGE_ALLOW_SINGLE_NODE_JSON:'true', AI_ENABLED:'false',RAG_ENABLED:'false',EMBEDDING_ENABLED:'false',
   });
   const frontend = start([join(root,'node_modules/vite/bin/vite.js'),'preview','--host','127.0.0.1','--port','3101'], join(root,'frontend'), { TESTFORGE_E2E_BACKEND_URL:'http://127.0.0.1:3100' });
   await Promise.all([ready(3100,backend),ready(3101,frontend),ready(3102,fixture)]);
+  if (split) {
+    const worker = start([join(root,'e2e/worker-server.mjs')], root, { ...storage, PERSISTENCE_DRIVER: 'postgres', TESTFORGE_EXECUTION_ROLE: 'worker',
+      TESTFORGE_SECRET_STORE_KEY: 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=',
+      TESTFORGE_JWT_SECRET: 'e2e-only-jwt-secret-not-for-production', PORT: '3100',
+      TESTFORGE_ALLOW_SINGLE_NODE_JSON: 'true', AI_ENABLED: 'false', RAG_ENABLED: 'false', EMBEDDING_ENABLED: 'false' });
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    if (worker.exitCode !== null) throw new Error('Execution worker exited: ' + diagnostic);
+  }
   const runner = spawn(process.execPath,[join(dirname(require.resolve('playwright/package.json')),'cli.js'),'test',...args], { cwd:root, env:environment, stdio:'inherit',windowsHide:true });
   process.exitCode = await new Promise((resolve,reject) => {runner.once('exit',code=>resolve(code ?? 1));runner.once('error',reject);});
 } catch (error) {

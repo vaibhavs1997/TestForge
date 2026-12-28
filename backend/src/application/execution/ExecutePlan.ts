@@ -97,8 +97,8 @@ export class ExecutePlan {
   async cancel(runId: string): Promise<ExecutionRunEntity | null> {
     const run = await this.executionRunRepository.findById(runId);
     if (!run) return null;
-    if (run.status === 'Cancelled' || run.status === 'Completed' || run.status === 'Failed') return run;
     this.activeRuns.get(runId)?.abort();
+    if (run.status === 'Cancelled' || run.status === 'Completed' || run.status === 'Failed') return run;
     return this.executionRunRepository.update(runId, { status: 'Cancelled', completedAt: Date.now() });
   }
 

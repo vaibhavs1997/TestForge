@@ -12,7 +12,8 @@ export class DurableJobWorker {
   readonly workerId = randomUUID();
 
   constructor(private readonly jobs: DurableJobRepository, private readonly executeSuite: ExecuteSuite,
-    private readonly concurrency = 1, private readonly leaseMs = 30000) {
+    private readonly concurrency = 1, private readonly leaseMs = 30000,
+    private readonly cancelRun?: (id: string) => Promise<unknown>) {
     if (!Number.isInteger(concurrency) || concurrency < 1) throw new Error('Worker concurrency must be a positive integer');
   }
 
@@ -59,6 +60,16 @@ export class DurableJobWorker {
         logger.error('Durable job lease renewal failed', { jobId: job.jobId, error });
       });
     }, Math.max(1000, this.leaseMs / 2));
+    let checking = false;
+    const cancellationPoll = this.cancelRun ? setInterval(() => {
+      if (checking) return;
+      checking = true;
+      void this.jobs.findById(job.jobId).then(async current => {
+        const id = current?.payload.executionRunId;
+        if (current?.status === 'CANCELLED' && typeof id === 'string') await this.cancelRun!(id);
+      }).catch(error => logger.error('Job cancellation polling failed', { jobId: job.jobId, error }))
+        .finally(() => { checking = false; });
+    }, 250) : undefined;
     try {
       const payload = job.payload as any;
       if ((await this.jobs.findById(job.jobId))?.status === 'CANCELLED') return;
@@ -88,6 +99,7 @@ export class DurableJobWorker {
     } finally {
       metrics.observe('durable_job_duration_seconds', (Date.now() - started) / 1000);
       clearInterval(renew);
+      if (cancellationPoll) clearInterval(cancellationPoll);
     }
   }
 }

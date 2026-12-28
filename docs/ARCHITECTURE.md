@@ -88,3 +88,5 @@ AI provider configuration stores encrypted secret references. Startup migrates o
 Report generation version 1.1.0 recalculates cached legacy reports when Generate Report is requested, retaining their report ID. Regenerate historical reports to apply corrected verdict rules.
 
 PostgreSQL registry version 3 adds [durable jobs and scheduler leases](POSTGRES_JOBS.md). The single-node deployment restriction remains in effect.
+
+Phase 2.4 adds an optional [dedicated execution worker](EXECUTION_WORKER.md). The API retains scheduling. Shared-volume locks limit this topology to one API and one worker.

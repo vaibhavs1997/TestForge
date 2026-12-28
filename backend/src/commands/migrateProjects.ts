@@ -2,7 +2,7 @@ import '../config/bootstrapEnv.js';
 import { existsSync } from 'node:fs';
 import { projectDatabaseConfig } from '../config.js';
 import { PostgresConnection } from '../infrastructure/database/PostgresConnection.js';
-import { acquireRuntimeStorageLock } from '../infrastructure/persistence/RuntimeStorageLock.js';
+import { acquireMaintenanceStorageLock } from '../infrastructure/persistence/RuntimeStorageLock.js';
 import { migrateJobs } from '../infrastructure/jobs/JobMigration.js';
 import { migrateWorkspaces } from '../infrastructure/persistence/WorkspaceMigration.js';
 import { migrateProjects } from '../infrastructure/project/ProjectMigration.js';
@@ -15,7 +15,7 @@ async function main() {
     process.exitCode = 1;
     return;
   }
-  const release = await acquireRuntimeStorageLock();
+  const release = await acquireMaintenanceStorageLock();
   try {
     const workspaces = args.includes('--workspaces');
     if (!workspaces && !existsSync('data/projects/projects.json') && !args.includes('--empty')) {

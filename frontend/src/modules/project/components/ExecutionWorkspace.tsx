@@ -1,3 +1,4 @@
+import { AutomationPage } from '../../automation/AutomationPage';
 import React from 'react';
 import { Routes, Route, NavLink, useLocation, useParams } from 'react-router-dom';
 import { CalendarClock, ListChecks, Play, Settings } from 'lucide-react';
@@ -47,6 +48,7 @@ interface ExecutionWorkspaceProps {
 
 const SUB_NAV_ITEMS = [
   { key: '', label: 'Runs', path: '', icon: Play },
+  { key: 'automation', label: 'Automation', path: '/automation', icon: ListChecks },
   { key: 'suites', label: 'Suites', path: '/suites', icon: ListChecks },
   { key: 'profiles', label: 'Profiles', path: '/profiles', icon: Settings },
   { key: 'scheduler', label: 'Schedule', path: '/scheduler', icon: CalendarClock },
@@ -110,6 +112,7 @@ export const ExecutionWorkspace: React.FC<ExecutionWorkspaceProps> = ({ projectI
           <Route path='history' element={<ExecutionPage />} />
           {/* Suites - standalone suite page */}
           <Route path='suites' element={<SuitePage />} />
+          <Route path='automation' element={<AutomationPage key={activeProjectId} projectId={activeProjectId} />} />
           {/* Profiles - standalone execution profile page */}
           <Route path='profiles' element={<ExecutionProfilePage />} />
           {/* Scheduler - standalone scheduler page */}

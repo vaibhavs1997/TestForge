@@ -1,0 +1,8 @@
+testforge:
+  image: node:22
+  script:
+    - node scripts/testforge.mjs run --project "$TF_PROJECT" --suite "$TF_SUITE" --report junit --output report.xml
+  artifacts:
+    when: always
+    reports:
+      junit: report.xml

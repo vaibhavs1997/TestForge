@@ -1,0 +1,26 @@
+name: TestForge suite
+description: Run an approved TestForge suite and produce JUnit XML
+inputs:
+  project:
+    description: Project identifier
+    required: true
+  suite:
+    description: Approved suite identifier
+    required: true
+  url:
+    description: TestForge base URL
+    required: true
+  token:
+    description: Project access token
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        TESTFORGE_URL: ${{ inputs.url }}
+        TESTFORGE_TOKEN: ${{ inputs.token }}
+        TF_PROJECT: ${{ inputs.project }}
+        TF_SUITE: ${{ inputs.suite }}
+        TF_ACTION_PATH: ${{ github.action_path }}
+      run: node "$TF_ACTION_PATH/../../../scripts/testforge.mjs" run --project "$TF_PROJECT" --suite "$TF_SUITE" --report junit --output testforge-report.xml

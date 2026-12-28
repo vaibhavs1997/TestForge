@@ -1,3 +1,4 @@
+import { analyzePlanImpact, type ImpactPlan } from './AnalyzePlanImpact.js';
 // ImportApiContract - Application Use Case for importing API specifications.
 //
 // Supported formats:
@@ -32,6 +33,7 @@ export interface ImportSummary {
   /** Contract-agnostic reconciliation output. `REMOVED` is never a delete. */
   changes?: ContractChange[];
   impacts?: ContractImpact;
+  impactAnalysis?: { executionPlanIds: string[]; requiresReview: boolean };
   preview?: boolean;
 }
 
@@ -1207,6 +1209,13 @@ export class ImportApiContract {
       warnings.push('No services or operations were found in the uploaded file.');
     }
 
+    const materialIds = changes.filter(c => c.operationId && ['MATERIAL_CHANGE', 'BREAKING_CHANGE', 'REMOVED'].includes(c.status))
+      .map(c => c.operationId!);
+    const planRepository = this.impactRepositories.find(repository => repository.impactKind === 'testCaseVersions');
+    const affectedPlans = materialIds.length && planRepository
+      ? analyzePlanImpact(await planRepository.findByProject(params.projectId) as ImpactPlan[], materialIds) : [];
+    const impactAnalysis = { executionPlanIds: affectedPlans.map(plan => plan.id), requiresReview: materialIds.length > 0 };
+
     const summary = {
       servicesImported,
       servicesUpdated,
@@ -1218,6 +1227,7 @@ export class ImportApiContract {
       detectedEnvironments,
       changes,
       impacts,
+      impactAnalysis,
       preview: Boolean(params.preview),
     };
 

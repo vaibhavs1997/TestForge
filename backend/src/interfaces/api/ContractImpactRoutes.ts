@@ -1,3 +1,4 @@
+import { analyzePlanImpact } from '../../application/api/AnalyzePlanImpact.js';
 import { Router } from 'express';
 import { container } from '../../application/ApplicationContainer.js';
 import { compareContracts } from '../../application/api/CompareContracts.js';
@@ -18,25 +19,11 @@ contractImpactRoutes.post('/projects/:projectId/services/:serviceId/contract-imp
     change.severity !== 'compatible' && change.method === String(op.method).toUpperCase() && change.path === op.path));
   const operationIds = new Set(affected.map(op => op.id as string));
   const plans = await container.executionPlanRepository.findByProject(projectId);
-  const direct = plans.filter(plan => operationIds.has(plan.operationId));
-  const designIds = new Set(direct.map(plan => plan.testDesignId));
-  const impacted = new Map(direct.map(plan => [plan.id, plan]));
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const plan of plans) {
-      if (impacted.has(plan.id)) continue;
-      if ((plan.prerequisiteDesignIds || []).some((id: string) => designIds.has(id)) ||
-          ((plan as typeof plan & { dependencies?: Array<{ sourceOperationId: string }> }).dependencies || []).some((d: { sourceOperationId: string }) => operationIds.has(d.sourceOperationId))) {
-        impacted.set(plan.id, plan);
-        designIds.add(plan.testDesignId); operationIds.add(plan.operationId); changed = true;
-      }
-    }
-  }
+  const impacted = analyzePlanImpact(plans, operationIds);
   res.json(createSuccessResponse({
     changes,
     affectedOperations: affected.map(op => ({ id: op.id, method: op.method, path: op.path })),
-    affectedPlans: [...impacted.values()].map((p: any) => ({ id: p.id, testDesignId: p.testDesignId, operationId: p.operationId })),
+    affectedPlans: impacted.map((p: any) => ({ id: p.id, testDesignId: p.testDesignId, operationId: p.operationId })),
     requiresReview: changes.some(c => c.severity !== 'compatible'),
   }));
 }));

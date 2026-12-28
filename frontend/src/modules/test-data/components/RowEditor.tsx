@@ -8,7 +8,8 @@ import { EmptyState } from '../../../components/ui/EmptyState';
 import { SearchBar } from '../../../components/shared/SearchBar';
 import { ConfirmDialog } from '../../../components/shared/ConfirmDialog';
 import { Toast } from '../../../components/shared/Toast';
-import { useRows } from '../hooks/useRows';
+import { usePagedRows } from '../hooks/usePagedRows';
+import { rowService } from '../services/rowService';
 import type { ColumnInfo, DatasetRow } from '../types';
 
 export interface RowEditorProps {
@@ -28,9 +29,13 @@ export const RowEditor: React.FC<RowEditorProps> = ({
   setToastMessage,
   setToastOpen,
 }) => {
-  const { rows, isLoading, isError, createAsync, updateAsync, removeAsync } = useRows(projectId, datasetId);
   const [search, setSearch] = React.useState('');
   const [page, setPage] = React.useState(1);
+  const [sortBy, setSortBy] = React.useState('createdAt');
+  const [direction, setDirection] = React.useState<'asc' | 'desc'>('asc');
+  const { rows, total, isLoading, isError, createAsync, updateAsync, removeAsync } = usePagedRows(projectId, datasetId, {
+    offset: (page - 1) * PAGE_SIZE, limit: PAGE_SIZE, search, sortBy, direction
+  });
   const [selectedRows, setSelectedRows] = React.useState<Set<string>>(new Set());
   const [editingCell, setEditingCell] = React.useState<{ rowId: string; column: string } | null>(null);
   const [cellValue, setCellValue] = React.useState('');
@@ -39,17 +44,12 @@ export const RowEditor: React.FC<RowEditorProps> = ({
   const [bulkDeleteOpen, setBulkDeleteOpen] = React.useState(false);
   const [errors, setErrors] = React.useState<Record<string, string>>({});
 
-  const filteredRows = React.useMemo(() => {
-    const term = search.trim().toLowerCase();
-    if (!term) return rows;
-    return rows.filter((row) =>
-      Object.values(row.values).some((v) => String(v).toLowerCase().includes(term))
-    );
-  }, [rows, search]);
-
-  const totalPages = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
-  const pagedRows = filteredRows.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const pagedRows = rows;
+  React.useEffect(() => {
+    if (!isLoading && !isError && page > totalPages) setPage(totalPages);
+  }, [page, totalPages, isLoading, isError]);
 
   const validateRow = (values: Record<string, any>, rowId: string, column: string): Record<string, string> => {
     const newErrors: Record<string, string> = {};
@@ -59,12 +59,7 @@ export const RowEditor: React.FC<RowEditorProps> = ({
       if (col.required && (value === undefined || value === null || value === '')) {
         newErrors[col.name] = `${col.displayName} is required`;
       }
-      if (col.unique && value !== undefined && value !== '') {
-        const duplicate = rows.some((r) => r.id !== rowId && r.values[col.name] === value);
-        if (duplicate) {
-          newErrors[col.name] = `${col.displayName} must be unique`;
-        }
-      }
+
     }
     return newErrors;
   };
@@ -112,6 +107,19 @@ export const RowEditor: React.FC<RowEditorProps> = ({
 
     const newValues = { ...row.values, [column]: cellValue };
     const validationErrors = validateRow(newValues, rowId, column);
+    const definition = columns.find(col => col.name === column);
+    if (definition?.unique && cellValue !== '') {
+      try {
+        if (await rowService.checkUnique(projectId, datasetId, rowId, column, cellValue)) {
+          validationErrors[column] = definition.displayName + ' must be unique';
+        }
+      } catch {
+        setToastMessage('Could not verify uniqueness. Please try again.');
+        setToastOpen(true);
+        setEditingCell(null);
+        return;
+      }
+    }
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors);
       setEditingCell(null);
@@ -225,7 +233,17 @@ export const RowEditor: React.FC<RowEditorProps> = ({
             Delete ({selectedRows.size})
           </Button>
         </div>
-        <SearchBar value={search} onChange={setSearch} placeholder='Search rows...' className='w-64' />
+        <div className='flex flex-wrap items-center gap-2'>
+          <SearchBar value={search} onChange={value => { setSearch(value); setPage(1); setSelectedRows(new Set()); }} placeholder='Search rows...' className='w-64' />
+          <select aria-label='Sort rows' className='rounded border border-border bg-background px-2 py-2 text-sm'
+            value={sortBy} onChange={event => { setSortBy(event.target.value); setPage(1); setSelectedRows(new Set()); }}>
+            <option value='createdAt'>Creation time</option>
+            {columns.filter(col => /^[\w .-]{1,100}$/.test(col.name)).map(col => <option key={col.name} value={'value:' + col.name}>{col.displayName}</option>)}
+          </select>
+          <button type='button' className='rounded border border-border px-2 py-2 text-sm'
+            onClick={() => { setDirection(d => d === 'asc' ? 'desc' : 'asc'); setPage(1); }}
+            aria-label='Reverse row sort order'>{direction === 'asc' ? 'Ascending' : 'Descending'}</button>
+        </div>
       </div>
 
       {/* Spreadsheet Table */}
@@ -342,7 +360,7 @@ export const RowEditor: React.FC<RowEditorProps> = ({
       {totalPages > 1 && (
         <div className='flex items-center justify-between'>
           <p className='text-xs text-text-secondary'>
-            Showing {(currentPage - 1) * PAGE_SIZE + 1}-{Math.min(currentPage * PAGE_SIZE, filteredRows.length)} of {filteredRows.length} rows
+            Showing {(currentPage - 1) * PAGE_SIZE + 1}-{Math.min(currentPage * PAGE_SIZE, total)} of {total} rows
           </p>
           <div className='flex items-center gap-2'>
             <Button

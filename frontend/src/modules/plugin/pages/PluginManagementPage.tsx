@@ -1,3 +1,5 @@
+import { useClientPagination } from '../../../hooks/useClientPagination';
+import { ClientPageControls } from '../../../components/tables/ClientPageControls';
 // PluginManagementPage - Displays and manages installed plugins
 import { useState, useEffect } from 'react';
 import { usePlugins, usePluginHealth } from '../hooks';
@@ -17,7 +19,9 @@ export function PluginManagementPage() {
     ? plugins.filter(p => p.category === selectedCategory)
     : plugins;
 
-  const handleEnable = async (pluginId: string) => {
+  const listPage = useClientPagination(filteredPlugins);
+
+    const handleEnable = async (pluginId: string) => {
     try {
       await pluginService.enablePlugin(pluginId);
       refetch();
@@ -152,7 +156,7 @@ export function PluginManagementPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-200">
-              {filteredPlugins.map((plugin) => (
+              {listPage.items.map((plugin) => (
                 <tr key={plugin.id} className="hover:bg-background">
                   <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
                     {plugin.name}
@@ -238,6 +242,7 @@ export function PluginManagementPage() {
         )}
       </div>
 
+      <ClientPageControls {...listPage} />
       {/* Plugin Detail Modal */}
       {selectedPlugin && (
         <div className="app-modal-backdrop fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4">

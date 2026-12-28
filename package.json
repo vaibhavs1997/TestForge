@@ -20,6 +20,8 @@
     "test:e2e": "npm run build:backend && npm run build:frontend && node e2e/run-e2e.mjs",
     "test:e2e:postgres": "npm run build && node e2e/run-e2e.mjs --postgres",
     "test:e2e:ui": "playwright test --ui",
+    "performance:bundle": "node scripts/check-bundle-size.mjs",
+    "benchmark:rows": "npm run build:backend && node scripts/benchmark-row-pages.mjs",
     "build": "npm run build:backend && npm run build:frontend"
   },
   "workspaces": [

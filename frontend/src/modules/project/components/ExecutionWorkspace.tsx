@@ -1,15 +1,22 @@
-import { QualityPage } from '../../quality/QualityPage';
-import { AutomationPage } from '../../automation/AutomationPage';
-import React from 'react';
+
+
+import React, { lazy, Suspense } from 'react';
 import { Routes, Route, NavLink, useLocation, useParams } from 'react-router-dom';
 import { CalendarClock, ListChecks, Play, Settings } from 'lucide-react';
-import { ExecutionPage } from '../../execution/pages/ExecutionPage';
-import { ExecutionProfilePage } from '../../execution/pages/ExecutionProfilePage';
-import { SuitePage } from '../../suite/pages/SuitePage';
-import { SchedulerPage } from '../../scheduler/pages/SchedulerPage';
+
+
+
+
 import { projectModulePath } from '../../../routes/paths';
 import { ErrorAlert } from '../../../components/shared/ErrorAlert';
 import { ProjectContextMissing } from '../../../components/shared/ProjectContextMissing';
+
+const QualityPage = lazy(() => import('../../quality/QualityPage').then(m => ({ default: m.QualityPage })));
+const AutomationPage = lazy(() => import('../../automation/AutomationPage').then(m => ({ default: m.AutomationPage })));
+const ExecutionPage = lazy(() => import('../../execution/pages/ExecutionPage').then(m => ({ default: m.ExecutionPage })));
+const ExecutionProfilePage = lazy(() => import('../../execution/pages/ExecutionProfilePage').then(m => ({ default: m.ExecutionProfilePage })));
+const SuitePage = lazy(() => import('../../suite/pages/SuitePage').then(m => ({ default: m.SuitePage })));
+const SchedulerPage = lazy(() => import('../../scheduler/pages/SchedulerPage').then(m => ({ default: m.SchedulerPage })));
 
 interface ExecutionRenderBoundaryState {
   error: Error | null;
@@ -107,6 +114,7 @@ export const ExecutionWorkspace: React.FC<ExecutionWorkspaceProps> = ({ projectI
       {/* On desktop, only this content pane scrolls; the explorer stays static. */}
       <div className='min-w-0 flex-1 scrollbar-none lg:h-full lg:overflow-y-auto'>
         <ExecutionRenderBoundary>
+          <Suspense fallback={<p role="status">Loading execution workspace...</p>}>
           <Routes key={location.pathname}>
           {/* Execute - main execution page (also contains validation history in details) */}
           <Route path='/' element={<ExecutionPage />} />
@@ -123,6 +131,7 @@ export const ExecutionWorkspace: React.FC<ExecutionWorkspaceProps> = ({ projectI
           {/* Default to execute */}
           <Route path='*' element={<ExecutionPage />} />
           </Routes>
+          </Suspense>
         </ExecutionRenderBoundary>
       </div>
     </div>

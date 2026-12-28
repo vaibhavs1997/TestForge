@@ -1,3 +1,5 @@
+import { useClientPagination } from '../../../hooks/useClientPagination';
+import { ClientPageControls } from '../../../components/tables/ClientPageControls';
 // NotificationPage - CRUD interface for managing notifications
 import React from 'react';
 import { useNotifications, useProviders, useNotificationMutations, useNotificationPage } from '../hooks';
@@ -38,7 +40,9 @@ export function NotificationPage() {
     deleteNotification,
   });
 
-  if (loading) return <PageLoading title="Loading notifications..." />;
+  const listPage = useClientPagination(filteredNotifications);
+
+    if (loading) return <PageLoading title="Loading notifications..." />;
   if (error) {
     const message = error instanceof Error ? error.message : String(error);
     return (
@@ -109,7 +113,7 @@ export function NotificationPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-200">
-              {filteredNotifications.map((notification) => (
+              {listPage.items.map((notification) => (
                 <tr key={notification.id}>
                   <td className="px-6 py-4 whitespace-nowrap">{notification.name}</td>
                   <td className="px-6 py-4 whitespace-nowrap">
@@ -165,6 +169,7 @@ export function NotificationPage() {
         </div>
       )}
 
+      <ClientPageControls {...listPage} />
       <ConfirmDialog
         open={deleteOpen}
         title='Delete Notification'

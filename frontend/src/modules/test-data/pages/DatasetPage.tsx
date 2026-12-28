@@ -346,6 +346,15 @@ export const TestDataLibraryPage: React.FC<TestDataLibraryPageProps> = ({ projec
     });
   }, [search, datasets]);
 
+  const totalDatasetPages = Math.max(1, Math.ceil(filteredDatasets.length / pageSize));
+  const datasetPage = Math.min(currentPage, totalDatasetPages);
+  const pagedDatasets = React.useMemo(
+    () => filteredDatasets.slice((datasetPage - 1) * pageSize, datasetPage * pageSize),
+    [filteredDatasets, datasetPage, pageSize]
+  );
+  React.useEffect(() => { setCurrentPage(1); }, [search, pageSize]);
+  React.useEffect(() => { if (currentPage > totalDatasetPages) setCurrentPage(totalDatasetPages); }, [currentPage, totalDatasetPages]);
+
   const editorColumns = useColumns(detailsOpen && activeTab === 'Data' ? resolvedProjectId : undefined, selectedDataset?.id);
 
   const mutateDataset = async (operation: () => Promise<unknown>, message: string) => {
@@ -768,7 +777,7 @@ export const TestDataLibraryPage: React.FC<TestDataLibraryPageProps> = ({ projec
               {/* Card View */}
               {viewMode === 'card' && filteredDatasets.length > 0 && (
                 <div className='grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3'>
-                  {filteredDatasets.map((dataset) => (
+                  {pagedDatasets.map((dataset) => (
                     <Card key={dataset.id} className='transition-shadow hover:shadow-lg'>
                       <CardHeader>
                         <div className='flex items-start justify-between'>
@@ -839,7 +848,7 @@ export const TestDataLibraryPage: React.FC<TestDataLibraryPageProps> = ({ projec
               {viewMode === 'table' && filteredDatasets.length > 0 && (
                 <Card>
                   <VirtualizedTable
-                    data={filteredDatasets}
+                    data={pagedDatasets}
                     columns={[
                       { key: 'name', header: 'Name', render: (row: any) => <span className='font-medium'>{row.name}</span> },
                       { key: 'category', header: 'Category', render: (row: any) => getCategoryBadge(row.category) },
@@ -868,19 +877,17 @@ export const TestDataLibraryPage: React.FC<TestDataLibraryPageProps> = ({ projec
                         ),
                       },
                     ]}
-                    totalCount={filteredDatasets.length}
+                    totalCount={pagedDatasets.length}
                     rowHeight={56}
                     overscan={5}
                   />
-                  <Pagination
-                    page={currentPage}
-                    totalPages={Math.max(1, Math.ceil(filteredDatasets.length / pageSize))}
-                    pageSize={pageSize}
-                    totalItems={filteredDatasets.length}
-                    onPageChange={setCurrentPage}
-                    onPageSizeChange={setPageSize}
-                  />
+
                 </Card>
+              )}
+
+              {filteredDatasets.length > 0 && (
+                <Pagination page={datasetPage} totalPages={totalDatasetPages} pageSize={pageSize}
+                  totalItems={filteredDatasets.length} onPageChange={setCurrentPage} onPageSizeChange={setPageSize} />
               )}
 
               {/* Dataset Details Panel */}

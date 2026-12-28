@@ -102,3 +102,10 @@ Project-scoped workflows use the existing execution engine and safety checks. Sy
 ## Quality intelligence
 
 The quality workspace uses project-scoped records for evaluation datasets, comparison runs and review decisions. Grounded answers reuse the optional knowledge retrieval service. See [Phase 4 AI quality intelligence](PHASE4_AI.md).
+
+
+## Frontend performance
+
+Workspaces and major subpages load on demand. Project mapping summaries are
+batched, and dataset row pages are filtered within the authorized project.
+See [Phase 5 performance](PHASE5_PERFORMANCE.md) for budgets and limitations.

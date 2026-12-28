@@ -410,3 +410,49 @@ test('quality reviews and evaluations stay project scoped', async ({ request, pa
   await page.getByRole('button', { name: 'Reviews' }).click();
   await expect(page.getByText(/coverage ·/).first()).toBeVisible();
 });
+
+
+test('row pages preserve legacy responses and scope search and sorting to a project', async ({ request, page }) => {
+  const makeProject = async (name: string) => unwrap(await request.post(api + '/projects', {
+    headers: headers('*'), data: { name, projectKey: name + '-' + Date.now() }
+  }));
+  const project = await makeProject('Paged');
+  const other = await makeProject('OtherPaged');
+  const base = api + '/projects/' + project.id + '/test-data';
+  const dataset = await unwrap(await request.post(base + '/datasets', {
+    headers: headers([project.id]), data: { name: 'Paged rows', description: '' }
+  }));
+  await unwrap(await request.post(base + '/columns', { headers: headers([project.id]), data: {
+    datasetId: dataset.id, name: 'name', displayName: 'Name', dataType: 'string', nullable: true, unique: true, required: false
+  } }));
+  for (const name of ['Ada', 'Bob', 'Adam', 'Zoe']) {
+    await unwrap(await request.post(base + '/rows', {
+      headers: headers([project.id]), data: { datasetId: dataset.id, values: { name } }
+    }));
+  }
+  const legacy = await unwrap(await request.get(base + '/rows?datasetId=' + dataset.id, { headers: headers([project.id]) }));
+  expect(legacy).toHaveLength(4);
+  const resultPage = await unwrap(await request.get(base + '/rows', { headers: headers([project.id]),
+    params: { datasetId: dataset.id, limit: '1', offset: '1', search: 'ada', sortBy: 'value:name' } }));
+  expect(resultPage.total).toBe(2);
+  expect(resultPage.items[0].values.name).toBe('Adam');
+  const denied = await request.get(api + '/projects/' + other.id + '/test-data/rows', {
+    headers: headers([other.id]), params: { datasetId: dataset.id, limit: '1' }
+  });
+  expect([403, 404]).toContain(denied.status());
+  const invalid = await request.get(base + '/rows', {
+    headers: headers([project.id]), params: { datasetId: dataset.id, limit: '101' }
+  });
+  expect(invalid.status()).toBe(400);
+  await page.addInitScript(jwtToken => sessionStorage.setItem('testforge_jwt', jwtToken), token([project.id]));
+  await page.goto('/projects/' + project.id + '/testdata');
+  await page.getByRole('button', { name: 'View', exact: true }).click();
+  await page.getByRole('button', { name: 'Data', exact: true }).click();
+  await page.getByPlaceholder('Search rows...').fill('ada');
+  await page.getByLabel('Sort rows').selectOption('createdAt');
+  await expect(page.locator('.app-modal-panel').getByRole('table').getByRole('row')).toHaveCount(3, { timeout: 10000 });
+  const unique = await unwrap(await request.post(base + '/rows/check-unique', {
+    headers: headers([project.id]), data: { datasetId: dataset.id, rowId: legacy[0].id, field: 'name', value: 'Bob' }
+  }));
+  expect(unique.duplicate).toBe(true);
+});

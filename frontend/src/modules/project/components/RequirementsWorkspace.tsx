@@ -1,11 +1,15 @@
-import React from 'react';
+import React, { lazy, Suspense } from 'react';
 import { Routes, Route, NavLink, useLocation, useParams } from 'react-router-dom';
 import { Archive, BarChart3, CheckCircle2, ClipboardList, ShieldCheck } from 'lucide-react';
-import { RequirementsPage } from '../../requirements/pages/RequirementsPage';
-import { AnalysisPage } from '../../analysis/pages/AnalysisPage';
-import { AssertionLibraryPage } from '../../assertion/pages/AssertionLibraryPage';
+
+
+
 import { projectModulePath } from '../../../routes/paths';
 import { ProjectContextMissing } from '../../../components/shared/ProjectContextMissing';
+
+const RequirementsPage = lazy(() => import('../../requirements/pages/RequirementsPage'));
+const AnalysisPage = lazy(() => import('../../analysis/pages/AnalysisPage').then(m => ({ default: m.AnalysisPage })));
+const AssertionLibraryPage = lazy(() => import('../../assertion/pages/AssertionLibraryPage').then(m => ({ default: m.AssertionLibraryPage })));
 
 interface RequirementsWorkspaceProps {
   projectId: string;
@@ -72,6 +76,7 @@ export const RequirementsWorkspace: React.FC<RequirementsWorkspaceProps> = ({ pr
       {/* On desktop, only this content pane scrolls; the explorer stays static. */}
       <main className='min-w-0 flex-1 scrollbar-none lg:h-full lg:overflow-y-auto'>
       <div className='min-w-0'>
+        <Suspense fallback={<p role="status">Loading requirements workspace...</p>}>
         <Routes key={location.pathname}>
           <Route path='/' element={<RequirementsPage section='requirements' />} />
           <Route path='approved' element={<RequirementsPage section='approved' />} />
@@ -80,6 +85,7 @@ export const RequirementsWorkspace: React.FC<RequirementsWorkspaceProps> = ({ pr
           <Route path='assertions' element={<AssertionLibraryPage />} />
           <Route path='*' element={<RequirementsPage section='requirements' />} />
         </Routes>
+        </Suspense>
       </div>
       </main>
     </div>

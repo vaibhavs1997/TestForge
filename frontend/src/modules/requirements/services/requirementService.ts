@@ -89,6 +89,10 @@ class RequirementService extends ApiClient<Requirement> {
     return this.getCustom(path);
   }
 
+  async getProjectMappingContexts(projectId: string): Promise<Pick<RequirementMappingContext, 'requirementId' | 'lowConfidence' | 'mappingConfidencePercent'>[]> {
+    return this.getCustom('/projects/' + projectId + '/requirement-mapping-contexts');
+  }
+
   async getMappingContext(projectId: string, requirementId: string): Promise<RequirementMappingContext> {
     const path = `/projects/${projectId}/requirements/${requirementId}/mapping-context`;
     return this.getCustom(path);

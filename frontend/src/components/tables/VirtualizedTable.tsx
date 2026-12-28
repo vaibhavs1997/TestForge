@@ -1,5 +1,5 @@
 // External libraries
-import React, { useRef, useMemo } from 'react';
+import React, { useRef } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Inbox } from 'lucide-react';
 
@@ -58,7 +58,8 @@ export function VirtualizedTable<T extends Record<string, unknown>>({
   const parentRef = useRef<HTMLDivElement>(null);
 
   const virtualizer = useVirtualizer({
-    count: totalCount ?? data.length,
+    count: data.length,
+    initialRect: { width: 0, height: 480 },
     getScrollElement: () => parentRef.current,
     estimateSize: () => rowHeight,
     overscan,
@@ -70,7 +71,7 @@ export function VirtualizedTable<T extends Record<string, unknown>>({
     return (
       <div className={cn('overflow-x-auto rounded-lg border border-border', className)}>
         <table className="w-full text-sm">
-          <thead>
+          <thead className="sticky top-0 z-10 bg-surface">
             <tr className="border-b border-border bg-surface">
               {columns.map((col) => (
                 <th
@@ -117,9 +118,9 @@ export function VirtualizedTable<T extends Record<string, unknown>>({
 
   return (
     <div className={cn('rounded-lg border border-border', className)}>
-      <div className="overflow-x-auto">
+      <div ref={parentRef} className="max-h-[480px] overflow-auto">
         <table className="w-full text-sm">
-          <thead>
+          <thead className="sticky top-0 z-10 bg-surface">
             <tr className="border-b border-border bg-surface">
               {columns.map((col) => (
                 <th
@@ -133,17 +134,19 @@ export function VirtualizedTable<T extends Record<string, unknown>>({
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
+            {items.length > 0 && items[0].start > 0 && (
+              <tr aria-hidden="true"><td colSpan={columns.length} style={{ height: items[0].start, padding: 0 }} /></tr>
+            )}
             {items.map((virtualRow) => {
               const row = data[virtualRow.index];
               if (!row) return null;
               return (
                 <tr
                   key={virtualRow.key}
+                  data-index={virtualRow.index}
+                  ref={virtualizer.measureElement}
                   className="hover:bg-surface/50 transition-colors"
-                  style={{
-                    height: virtualRow.size,
-                    transform: `translateY(${virtualRow.start}px)`,
-                  }}
+                  style={{ height: virtualRow.size }}
                 >
                   {columns.map((col) => (
                     <td key={col.key} className={cn('px-4 py-3 text-text', col.className)}>
@@ -153,6 +156,9 @@ export function VirtualizedTable<T extends Record<string, unknown>>({
                 </tr>
               );
             })}
+            {items.length > 0 && (
+              <tr aria-hidden="true"><td colSpan={columns.length} style={{ height: Math.max(0, virtualizer.getTotalSize() - items[items.length - 1].end), padding: 0 }} /></tr>
+            )}
           </tbody>
         </table>
       </div>

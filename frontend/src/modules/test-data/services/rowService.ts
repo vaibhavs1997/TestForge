@@ -15,6 +15,22 @@ class RowService extends ApiClient<DatasetRowDto> {
     return (await this.list(projectId, { datasetId })).map(normalizeDatasetRow);
   }
 
+  async listPage(projectId: string, datasetId: string, options: {
+    offset: number; limit: number; search: string; sortBy: string; direction: 'asc' | 'desc';
+  }): Promise<{ items: DatasetRow[]; total: number }> {
+    const page = await this.getCustom<{ items: DatasetRowDto[]; total: number }>(
+      '/projects/' + projectId + '/test-data/rows', { datasetId, ...options }
+    );
+    return { ...page, items: page.items.map(normalizeDatasetRow) };
+  }
+
+  async checkUnique(projectId: string, datasetId: string, rowId: string, field: string, value: string): Promise<boolean> {
+    const result = await this.post<{ duplicate: boolean }>(
+      '/projects/' + projectId + '/test-data/rows/check-unique', { datasetId, rowId, field, value }
+    );
+    return result.duplicate;
+  }
+
   async reserveRow(projectId: string, datasetId: string, consumerId: string): Promise<DatasetRow> {
     return normalizeDatasetRow(await this.post(`/projects/${projectId}/test-data/rows/reserve`, { datasetId, consumerId }));
   }

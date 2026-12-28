@@ -63,6 +63,9 @@ jobs:
       - name: TypeScript build
         run: npm run build:frontend
 
+      - name: Check frontend bundle budget
+        run: npm run performance:bundle
+
       - name: Type check
         run: npm run typecheck --workspace frontend
 

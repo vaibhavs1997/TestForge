@@ -1,3 +1,5 @@
+import { useClientPagination } from '../../../hooks/useClientPagination';
+import { ClientPageControls } from '../../../components/tables/ClientPageControls';
 // AIProviderManagementPage - Manages AI provider configurations for a project.
 // Features: Provider list, cards, default provider, enable/disable, test connection,
 // configuration editor, search, filters, model selector, cost estimation preview, health indicator.
@@ -183,6 +185,7 @@ export function AIProviderManagementPage({ projectId }: AIProviderManagementPage
       return true;
     });
   }, [providers, searchQuery, filterProvider, filterStatus]);
+  const listPage = useClientPagination(filteredProviders);
 
   const handleCreate = async () => {
     const validationError = validateForm();
@@ -420,7 +423,7 @@ export function AIProviderManagementPage({ projectId }: AIProviderManagementPage
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {filteredProviders.map((provider) => (
+          {listPage.items.map((provider) => (
             <div
               key={provider.id}
               className="rounded-lg border border-border bg-surface p-5 hover:shadow-md transition-shadow"
@@ -535,6 +538,7 @@ export function AIProviderManagementPage({ projectId }: AIProviderManagementPage
         </div>
       )}
 
+      <ClientPageControls {...listPage} />
       {/* Create/Edit Modal */}
       {(showCreateModal || isEditing) && (
         <div className="app-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">

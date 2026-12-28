@@ -34,6 +34,7 @@ const router = Router();
 
 // Dataset Row routes
 router.get('/projects/:projectId/test-data/rows', asyncHandler((req, res) => rowController.list(req, res)));
+router.post('/projects/:projectId/test-data/rows/check-unique', asyncHandler((req, res) => rowController.checkUnique(req, res)));
 router.post('/projects/:projectId/test-data/rows', asyncHandler((req, res) => rowController.create(req, res)));
 router.get('/projects/:projectId/test-data/rows/:rowId', asyncHandler((req, res) => rowController.get(req, res)));
 router.patch('/projects/:projectId/test-data/rows/:rowId', asyncHandler((req, res) => rowController.update(req, res)));

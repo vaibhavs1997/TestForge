@@ -1,3 +1,4 @@
+import { QualityReviewSubscriber } from './ai/QualityReviewSubscriber.js';
 // ApplicationContainer - Central dependency container
 // Constructs all repositories, services, and shared use cases exactly once.
 // Route files consume from this container instead of constructing duplicates.
@@ -419,6 +420,7 @@ export class ApplicationContainer {
   readonly versionEventListener = new VersionEventListener(this.eventBus, this.versionService);
   readonly recommendationRefreshSubscriber = new RecommendationRefreshSubscriber(this.eventBus, this.recommendationEngine);
   readonly pipelineRefreshSubscriber = new PipelineRefreshSubscriber(this.eventBus);
+  readonly qualityReviewSubscriber = new QualityReviewSubscriber(this.eventBus, this.workspaceStore, this.executionPlanRepository);
 
   // ─── HTTP modules (Phase 4 composition) ─────────────────
   readonly apiModule = new ApiModule({

@@ -332,3 +332,7 @@ TestForge follows a dev -> prod branching model with versioned releases.
 6. The workflow creates a tag and promotes code to `main`
 7. Production deployment is triggered from `main`
 
+
+## Website launch readiness
+
+See the [website launch checklist](docs/LAUNCH_CHECKLIST.md) for the 20-item review, deployment settings and remaining launch decisions.

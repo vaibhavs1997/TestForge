@@ -63,6 +63,7 @@ import { createAuthRoutes } from './interfaces/auth/AuthRoutes.js';
 import { connectMongo, disconnectMongo, isMongoConnected } from './infrastructure/auth/mongoClient.js';
 import { logger } from './infrastructure/logging/Logger.js';
 import { createRateLimiter } from './infrastructure/security/rateLimiter.js';
+import { parseTrustedProxies } from './infrastructure/security/trustedProxies.js';
 import { metrics } from './infrastructure/metrics/Metrics.js';
 import { registerWebhookModule } from './interfaces/webhook/WebhookModule.js';
 import { fieldDataRuleRoutes } from './interfaces/test-data/FieldDataRuleRoutes.js';
@@ -136,6 +137,7 @@ async function bootstrap(): Promise<void> {
   const app = express();
   const port = config.port;
   app.disable('x-powered-by');
+  app.set('trust proxy', parseTrustedProxies(process.env.TESTFORGE_TRUSTED_PROXIES));
 
   if (config.mongodbUri) {
     try {
@@ -170,6 +172,8 @@ async function bootstrap(): Promise<void> {
   // own browser while a page loads several independent workspace resources.
   if (config.nodeEnv !== 'development' && process.env.RATE_LIMIT_ENABLED !== 'false') {
     app.use('/api', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 100 }));
+    app.use('/api/auth/login', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 20, keyPrefix: 'login' }));
+    app.use('/api/auth/register', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 10, keyPrefix: 'register' }));
   }
   
   app.use(express.json());

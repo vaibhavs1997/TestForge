@@ -30,6 +30,8 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      args:
+        TESTFORGE_PUBLIC_SITE_URL: ${TESTFORGE_PUBLIC_SITE_URL:-}
     container_name: testforge-frontend-staging
     restart: unless-stopped
     ports:

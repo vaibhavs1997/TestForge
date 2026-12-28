@@ -7,6 +7,8 @@ COPY package.json package-lock.json ./
 RUN npm ci
 
 COPY . .
+ARG TESTFORGE_PUBLIC_SITE_URL
+ENV TESTFORGE_PUBLIC_SITE_URL=$TESTFORGE_PUBLIC_SITE_URL
 RUN npm run build
 
 # Runtime stage

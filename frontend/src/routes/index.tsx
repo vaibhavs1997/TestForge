@@ -4,6 +4,8 @@ import { AppShell } from '../layouts/AppShell';
 import { ProjectRoutes } from '../modules/project/routes';
 import { SettingsRoutes } from '../modules/settings';
 import { LandingPage } from '../modules/landing';
+import { PublicInformationPage } from '../modules/landing/pages/PublicInformationPage';
+import { NotFoundPage } from '../modules/landing/pages/NotFoundPage';
 import { projectStore } from '../store/projectStore';
 import { RequireAuth } from '../modules/auth/components/RequireAuth';
 import { GuestOnly } from '../modules/auth/components/GuestOnly';
@@ -35,6 +37,8 @@ const ProjectModuleRedirect: React.FC<{ module: ProjectModule }> = ({ module }) 
 export const AppRoutes = () => (
   <Routes>
     <Route path={appPaths.root} element={<LandingPage />} />
+    <Route path="/privacy" element={<PublicInformationPage page="privacy" />} />
+    <Route path="/terms" element={<PublicInformationPage page="terms" />} />
     <Route element={<GuestOnly />}>
       <Route element={<EnterpriseAuthRoutes />}>
         <Route path={appPaths.login} element={<AuthModalRedirect mode="login" />} />
@@ -83,6 +87,7 @@ export const AppRoutes = () => (
         ))}
       </Route>
     </Route>
+  <Route path="*" element={<NotFoundPage />} />
   </Routes>
 );
 

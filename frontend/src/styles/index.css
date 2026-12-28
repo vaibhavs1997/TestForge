@@ -15,7 +15,7 @@
 
 @layer base {
   :root {
-    --color-primary: #4fd1c5;
+    --color-primary: #087d75;
     --color-secondary: #5a5a5a;
     --color-background: #f2f4f8;
     --color-surface: rgba(255, 255, 255, 0.6);
@@ -199,7 +199,7 @@
   }
 
   :root:not(.dark) .theme-button-primary {
-    background: linear-gradient(135deg, #4fd1c5, #006d77);
+    background: linear-gradient(135deg, #087d75, #005b64);
     box-shadow: 0 8px 22px rgba(0, 109, 119, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.42);
   }
 
@@ -396,7 +396,7 @@
   }
 
   .dark .landing-primary-action {
-    background: linear-gradient(135deg, #4fd1c5, #006d77);
+    background: linear-gradient(135deg, #087d75, #005b64);
     box-shadow: 0 10px 28px rgba(0, 109, 119, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.26);
     transition: transform 180ms ease, box-shadow 180ms ease;
   }
@@ -505,7 +505,7 @@
   }
 
   .dark .theme-button-primary {
-    background: linear-gradient(135deg, #4fd1c5, #006d77);
+    background: linear-gradient(135deg, #087d75, #005b64);
     box-shadow: 0 8px 24px rgba(0, 109, 119, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.28);
   }
 

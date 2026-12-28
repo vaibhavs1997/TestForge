@@ -90,3 +90,5 @@ Report generation version 1.1.0 recalculates cached legacy reports when Generate
 PostgreSQL registry version 3 adds [durable jobs and scheduler leases](POSTGRES_JOBS.md). The single-node deployment restriction remains in effect.
 
 Phase 2.4 adds an optional [dedicated execution worker](EXECUTION_WORKER.md). The API retains scheduling. Shared-volume locks limit this topology to one API and one worker.
+
+Phase 2 operational controls are documented in [Permissions, monitoring, audit and backup](PHASE2_OPERATIONS.md).

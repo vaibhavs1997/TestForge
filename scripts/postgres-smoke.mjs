@@ -17,6 +17,9 @@ import { RelationshipRepository } from '../backend/dist/infrastructure/test-data
 import { PostgresDurableJobRepository } from '../backend/dist/infrastructure/jobs/PostgresDurableJobRepository.js';
 import { PostgresDistributedLeaseRepository } from '../backend/dist/infrastructure/jobs/PostgresDistributedLeaseRepository.js';
 import { newJob } from '../backend/dist/infrastructure/jobs/JsonDurableJobRepository.js';
+import { migrateAudit } from '../backend/dist/infrastructure/audit/AuditMigration.js';
+import { PostgresAuditLogRepository } from '../backend/dist/infrastructure/audit/PostgresAuditLogRepository.js';
+import { AuditLogEntity } from '../backend/dist/domain/audit/AuditLogEntity.js';
 import jwt from 'jsonwebtoken';
 import { PostgresConnection } from '../backend/dist/infrastructure/database/PostgresConnection.js';
 import { PostgresProjectRepository } from '../backend/dist/infrastructure/project/PostgresProjectRepository.js';
@@ -202,6 +205,17 @@ try {
   await leases.release('test', leaseOwner);
   assert.equal(await leases.acquire('test', 'intruder', 30000), false);
   await leases.release('test', 'replacement');
+
+  assert.equal((await migrateAudit(db, false)).status, 'validated and rolled back');
+  assert.equal((await db.query("SELECT to_regclass('testforge.audit_events') AS name")).rows[0].name, null);
+  await migrateAudit(db, true);
+  assert.equal((await migrateAudit(db, true)).status, 'already applied');
+  const audit = new PostgresAuditLogRepository(db);
+  const event = new AuditLogEntity('audit-1', project.id, 'Project', 'Project', project.id,
+    'UPDATE', 'owner', Date.now(), null, { name: 'updated' }, {});
+  await audit.create(event);
+  assert.equal((await new PostgresAuditLogRepository(db).findById(event.id)).projectId, project.id);
+  await assert.rejects(audit.delete(event.id), /append-only/);
 
   const origin = 'http://127.0.0.1:' + httpPort;
   const headers = projects => ({ Authorization: 'Bearer ' + jwt.sign({ sub: 'smoke', projects }, env.TESTFORGE_JWT_SECRET) });

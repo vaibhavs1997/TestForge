@@ -1,3 +1,4 @@
+import { checkAuditStorage } from './infrastructure/audit/AuditHealth.js';
 import { acquireWorkerStorageLock } from './infrastructure/persistence/RuntimeStorageLock.js';
 import './config/bootstrapEnv.js';
 import { container } from './application/ApplicationContainer.js';
@@ -9,6 +10,7 @@ import { disconnectMongo } from './infrastructure/auth/mongoClient.js';
 
 async function main() {
   validateConfig();
+  await checkAuditStorage(container.projectDatabase);
   if (executionRole(process.env) !== 'worker' || !container.projectDatabase) {
     throw new Error('Worker requires the worker execution role and PostgreSQL.');
   }

@@ -20,6 +20,11 @@ test('project teams enforce viewer, editor and admin permissions with tenant iso
   expect((await request.patch(base + '/teams/' + team.id, { headers: owner, data: { role: 'editor' } })).status()).toBe(200);
   expect((await request.patch(base, { headers: headers('reader'), data: { name: 'Edited' } })).status()).toBe(200);
   expect((await request.delete(base, { headers: headers('reader') })).status()).toBe(403);
+  expect((await request.patch(base + '/teams/' + team.id, { headers: owner,
+    data: { permissions: ['project:read'] } })).status()).toBe(200);
+  expect((await request.patch(base, { headers: headers('reader'), data: { name: 'Denied again' } })).status()).toBe(403);
+  expect((await request.patch(base + '/teams/' + team.id, { headers: owner,
+    data: { permissions: ['team:manage'] } })).status()).toBe(400);
   const listing = await (await request.get(api + '/projects', { headers: headers('reader') })).json();
   expect(listing.data.some((p: { id: string }) => p.id === project.data.id)).toBeTruthy();
   expect((await request.delete(base + '/teams/' + team.id, { headers: owner })).status()).toBe(204);

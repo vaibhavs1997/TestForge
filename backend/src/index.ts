@@ -1,3 +1,5 @@
+import { historyRoutes } from './interfaces/execution/HistoryRoutes.js';
+import { contractImpactRoutes } from './interfaces/api/ContractImpactRoutes.js';
 import { checkAuditStorage } from './infrastructure/audit/AuditHealth.js';
 import './config/bootstrapEnv.js';
 import { executionRole, workerConcurrency } from './application/jobs/ExecutionRole.js';
@@ -298,6 +300,8 @@ async function bootstrap(): Promise<void> {
     res.send(metrics.getMetrics());
   }));
 
+  app.use('/api', historyRoutes);
+  app.use('/api', contractImpactRoutes);
   app.use('/api', apiRoutes);
   app.use('/api', environmentRoutes);
   app.use('/api', fieldDataRuleRoutes);

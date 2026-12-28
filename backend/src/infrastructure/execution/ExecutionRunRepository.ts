@@ -1,3 +1,4 @@
+import { ExecutionHistoryRepository } from './ExecutionHistoryRepository.js';
 import { workspaceDirectories, readJsonArray, updateJsonArray } from '../persistence/WorkspaceStore.js';
 // ExecutionRunRepository - File-based repository implementation
 import * as path from 'path';
@@ -24,6 +25,7 @@ export class ExecutionRunRepository {
     const filePath = this.getRunsFilePath(run.projectId);
     const stored = cloneForStorage(run);
     await updateJsonArray<ExecutionRunEntity>(filePath, [], (items) => [...items, stored]);
+    await new ExecutionHistoryRepository().append(stored);
     return stored;
   }
 
@@ -40,6 +42,10 @@ export class ExecutionRunRepository {
         updated = {
           ...items[index],
           ...cloneForStorage(data),
+          // Approved input definitions are captured at creation and never replaced.
+          suiteSnapshot: items[index].suiteSnapshot,
+          testCaseReferences: items[index].testCaseReferences,
+          dependencyGraph: items[index].dependencyGraph,
           updatedAt: Date.now(),
         };
         const next = [...items];
@@ -47,6 +53,7 @@ export class ExecutionRunRepository {
         return next;
       });
       if (updated) {
+        await new ExecutionHistoryRepository().append(updated);
         return updated;
       }
     }

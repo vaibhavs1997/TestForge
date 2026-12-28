@@ -30,6 +30,13 @@ export class DatasetRowRepository {
     return newRow;
   }
 
+  async createMany(projectId: string, datasetId: string, values: Record<string, unknown>[]): Promise<DatasetRowEntity[]> {
+    const now = Date.now();
+    const rows = values.map(value => ({ id: randomUUID(), projectId, datasetId, values: value, createdAt: now, updatedAt: now }));
+    await updateJsonArray<DatasetRowEntity>(this.getFilePath(projectId), [], current => [...current, ...rows]);
+    return rows;
+  }
+
   async update(id: string, data: Partial<Omit<DatasetRowEntity, 'id' | 'projectId' | 'datasetId' | 'createdAt'>>): Promise<DatasetRowEntity> {
     const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {

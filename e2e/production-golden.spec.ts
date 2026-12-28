@@ -342,8 +342,8 @@ test('browser creates a project and distinguishes simulated providers before sav
   const project = await unwrap(await created);
   await page.goto('/projects/' + project.id + '/ai-providers');
   await page.getByRole('button', { name: /Add provider/i }).click();
-  for (const label of ['Claude (Simulated only)', 'OpenAI (Live adapter)', 'Ollama (Local adapter)', 'Custom (Unavailable)']) {
-    await expect(page.locator('option').filter({ hasText: label })).toHaveCount(1);
+  for (const label of ['Claude (Live adapter)', 'OpenAI (Live adapter)', 'Ollama (Local adapter)', 'Azure OpenAI (Live adapter)', 'AWS Bedrock (Live adapter)', 'Custom (Unavailable)']) {
+    await expect(page.getByRole('option', { name: label, exact: true })).toHaveCount(1);
   }
   await page.goto('/projects/' + project.id + '/testdata');
   for (const name of ['Data Sources', 'Generators', 'Datasets']) {
@@ -352,4 +352,61 @@ test('browser creates a project and distinguishes simulated providers before sav
     await expect(section).toHaveAttribute('aria-pressed', 'true');
   }
   await expect(page.getByRole('button', { name: 'New Dataset' })).toBeVisible();
+});
+
+test('automation saves and executes workflows, serves mocks and records evidence', async ({ request, page }) => {
+  const fixture = await createExecutableFixture(request, {
+    name: 'automation-' + Date.now(), path: '/widgets',
+    environment: { tier: 'DEVELOPMENT', executionPolicy: { outboundEgressPolicy: {
+      allowLoopback: true, allowPrivateNetworks: true, allowedHosts: ['127.0.0.1'], allowedPorts: [3102],
+    } } },
+  });
+  const auth = headers([fixture.projectId]);
+  const base = api + '/projects/' + fixture.projectId + '/automation';
+  const workflow = await unwrap(await request.post(base + '/workflows', {
+    headers: auth, data: { name: 'E2E workflow', nodes: [{ planId: fixture.plans[0].id, bindings: [] }] },
+  }));
+  const run = await unwrap(await request.post(base + '/workflows/' + workflow.id + '/execute', { headers: auth, data: {} }));
+  expect(run.stepResults).toHaveLength(1);
+  const history = await unwrap(await request.get(base + '/history', { headers: auth }));
+  expect(history).toEqual(expect.arrayContaining([expect.objectContaining({ runId: run.id, integrityValid: true })]));
+  const mock = await unwrap(await request.post(base + '/mocks', { headers: auth,
+    data: { method: 'GET', path: '/widgets/:id', status: 200, body: { id: 7 } } }));
+  const response = await request.get(base + '/mock/widgets/7', { headers: auth });
+  expect(await response.json()).toEqual({ id: 7 });
+  expect((await request.get(base + '/history', { headers: headers([]) })).status()).toBe(403);
+  await unwrap(await request.delete(base + '/mocks/' + mock.id, { headers: auth }));
+  await page.addInitScript(jwtToken => sessionStorage.setItem('testforge_jwt', jwtToken), token([fixture.projectId]));
+  await page.goto('/projects/' + fixture.projectId + '/execution/automation');
+  await expect(page.getByRole('heading', { name: 'Workflow designer' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'E2E workflow' })).toBeVisible();
+});
+
+test('quality reviews and evaluations stay project scoped', async ({ request, page }) => {
+  const project = await unwrap(await request.post(api + '/projects', { headers: headers('*'),
+    data: { name: 'Quality fixture', projectKey: 'quality-' + Date.now() } }));
+  const auth = headers([project.id]);
+  const root = api + '/projects/' + project.id;
+  const requirement = await unwrap(await request.post(root + '/requirements', { headers: auth, data: {
+    title: 'Uncovered quality requirement', description: 'A test requirement', category: 'Functional',
+    confidence: 1, source: 'manual', approvalStatus: 'Approved', acceptanceCriteria: ['Must be verified'],
+  } }));
+  const reviews = await unwrap(await request.post(root + '/quality/reviews/generate', { headers: auth, data: {} }));
+  const review = reviews.find((r: any) => r.evidenceId === requirement.id);
+  expect(review).toBeTruthy();
+  const decision = await unwrap(await request.post(root + '/quality/reviews/' + review.id + '/decision', {
+    headers: auth, data: { decision: 'approved' },
+  }));
+  expect(decision.status).toBe('approved');
+  const dataset = await unwrap(await request.post(root + '/quality/evaluation-datasets', { headers: auth, data: {
+    name: 'Evidence fixture', cases: [{ id: 'case1', evidence: [{ id: 'run:0', stepId: 'step1', category: 'server', statusCode: 503, failedValidations: 0 }], expectedEvidenceIds: ['run:0'] }],
+  } }));
+  const datasets = await unwrap(await request.get(root + '/quality/evaluation-datasets', { headers: auth }));
+  expect(datasets[0].id).toBe(dataset.id);
+  expect((await request.get(root + '/quality/reviews', { headers: headers([]) })).status()).toBe(403);
+  await page.addInitScript(jwtToken => sessionStorage.setItem('testforge_jwt', jwtToken), token([project.id]));
+  await page.goto('/projects/' + project.id + '/execution/quality');
+  await expect(page.getByRole('heading', { name: 'Quality intelligence' })).toBeVisible();
+  await page.getByRole('button', { name: 'Reviews' }).click();
+  await expect(page.getByText(/coverage ·/).first()).toBeVisible();
 });

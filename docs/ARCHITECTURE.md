@@ -92,3 +92,13 @@ PostgreSQL registry version 3 adds [durable jobs and scheduler leases](POSTGRES_
 Phase 2.4 adds an optional [dedicated execution worker](EXECUTION_WORKER.md). The API retains scheduling. Shared-volume locks limit this topology to one API and one worker.
 
 Phase 2 operational controls are documented in [Permissions, monitoring, audit and backup](PHASE2_OPERATIONS.md).
+
+
+## Automation
+
+Project-scoped workflows use the existing execution engine and safety checks. Synthetic rows use existing dataset repositories. Mock routes serve stored responses without network forwarding. Terminal evidence is recorded in the execution history collection. See [Phase 3 automation](PHASE3_AUTOMATION.md).
+
+
+## Quality intelligence
+
+The quality workspace uses project-scoped records for evaluation datasets, comparison runs and review decisions. Grounded answers reuse the optional knowledge retrieval service. See [Phase 4 AI quality intelligence](PHASE4_AI.md).

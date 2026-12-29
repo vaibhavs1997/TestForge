@@ -2,7 +2,7 @@
 
 ## Current system
 
-TestForge is a browser application backed by an Express API. It imports API contracts and documentation, manages project-scoped test data and requirements, generates/maps test designs, executes requests, schedules suites, and produces reports.
+Qualyntra is a browser application backed by an Express API. It imports API contracts and documentation, manages project-scoped test data and requirements, generates/maps test designs, executes requests, schedules suites, and produces reports.
 
 ```mermaid
 flowchart LR
@@ -119,3 +119,34 @@ manager. Proposal application writes draft designs and records test case
 versions. The version store remains file-backed and requires shared durable
 storage for multi-host deployments. See [Phase 9](PHASE9_AI.md) for recovery
 and deployment limits.
+
+## Phase 10 shared test history
+
+An asynchronous history boundary can use PostgreSQL workspace snapshots per project. The legacy file-backed mode remains available until an explicit offline migration and activation. See [Phase 10](PHASE10_DURABILITY.md) for storage and rollback constraints.
+
+
+### Shared runtime durability
+
+Phase 10 adds opt-in PostgreSQL secret storage, execution evidence and
+project-scoped test history locks. Audit events use the existing PostgreSQL
+adapter. The legacy workspace writer lock remains for collection replacement.
+See [Phase 10 durability](PHASE10_DURABILITY.md) for migration and topology limits.
+
+
+### Deployment verification
+
+The Phase 11 preflight is a separate read-only CLI. It checks the configured
+runtime role, PostgreSQL schemas and volume binding. It never enables
+distributed operation. See [Phase 11](PHASE11_DEPLOYMENT_VERIFICATION.md).
+
+
+Phase 11 adds isolated volume restoration, disposable recovery drills and
+workspace lock benchmarks. Operator-supplied topology evidence cannot
+override the runtime guard. See [Phase 11](PHASE11_DEPLOYMENT_VERIFICATION.md).
+
+
+### Phase 12 diagnostics
+
+HTTP instrumentation feeds fixed-size, process-local minute buckets.
+The global administrative API exposes aggregate diagnostics without request
+identifiers. See [Phase 12](PHASE12_OBSERVABILITY.md).

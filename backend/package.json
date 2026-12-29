@@ -20,10 +20,17 @@
     "backup:encrypted": "tsx scripts/encrypted-backup.ts",
     "audit:migrate": "tsx src/commands/migrateProjects.ts --audit",
     "jobs:migrate": "tsx src/commands/migrateProjects.ts --jobs",
+    "test-history:migrate": "tsx src/commands/migrateTestHistory.ts",
     "workspaces:migrate": "tsx src/commands/migrateProjects.ts --workspaces",
     "projects:migrate": "tsx src/commands/migrateProjects.ts",
     "backup:create": "tsx scripts/backup.ts create",
-    "backup:restore": "tsx scripts/backup.ts restore"
+    "backup:restore": "tsx scripts/backup.ts restore",
+    "secrets:migrate": "tsx src/commands/migrateSecrets.ts",
+    "execution-history:migrate": "tsx src/commands/migrateExecutionHistory.ts",
+    "deployment:preflight": "tsx src/commands/deploymentPreflight.ts",
+    "recovery:rehearse": "tsx src/commands/rehearseRestore.ts",
+    "benchmark:workspace": "tsx src/commands/benchmarkWorkspace.ts",
+    "topology:evaluate": "tsx src/commands/evaluateTopology.ts"
   },
   "dependencies": {
     "axios": "^1.19.0",

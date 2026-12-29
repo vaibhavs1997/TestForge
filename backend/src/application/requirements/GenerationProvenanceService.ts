@@ -4,7 +4,8 @@ import type { TestDesignEntity, GenerationMode, GenerationProvenance } from '../
 import type { ApiOperationRepository } from '../../domain/api/ApiOperationRepository.js';
 import type { TestDesignRepository } from '../../domain/requirements/TestDesignRepository.js';
 import type { FieldDataRuleRepository } from '../../domain/test-data/FieldDataRuleRepository.js';
-import type { TestCaseVersionService } from './TestCaseVersionService.js';
+import type { TestCaseVersionContent } from '../../domain/test-case/TestCaseEntity.js';
+type HistoryWriter = { ingest(projectId: string, candidates: TestCaseVersionContent[]): unknown };
 import { ConflictError } from '../../shared/errors.js';
 import type { BudgetDecision } from './GenerationBudget.js';
 
@@ -16,7 +17,7 @@ export class GenerationProvenanceService {
     private readonly apiOperationRepository?: ApiOperationRepository,
     private readonly fieldDataRuleRepository?: FieldDataRuleRepository,
     private readonly testDesignRepository?: TestDesignRepository,
-    private readonly testCaseVersionService?: TestCaseVersionService,
+    private readonly testCaseVersionService?: HistoryWriter,
   ) {}
 
   /**
@@ -45,7 +46,7 @@ export class GenerationProvenanceService {
     }
     const captured = await this.testDesignRepository.findByRequirement(input.requirement.id) as TestDesignEntity[];
     if (this.testCaseVersionService) {
-      this.testCaseVersionService.ingest(input.requirement.projectId, captured.map((design) => ({
+      await this.testCaseVersionService.ingest(input.requirement.projectId, captured.map((design) => ({
         requirementId: design.requirementId, acceptanceCriterionId: design.acceptanceCriterionId,
         operationId: design.operationId, scenarioIntent: design.title, payload: design.requestOverrides,
         assertions: design.assertions,

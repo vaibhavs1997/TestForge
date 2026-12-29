@@ -74,3 +74,19 @@ The PostgreSQL smoke test also exercises job deduplication, competing claims, le
 The split-process PostgreSQL browser gate runs with `node e2e/run-e2e.mjs --postgres --split` after building.
 
 The project team E2E test verifies role changes, revocation and tenant isolation.
+
+
+The Phase 11 preflight has deterministic tests for missing privileges,
+migration state, invalid keys, unavailable databases and blocked replica
+targets. A live preflight requires the intended runtime configuration and
+a migrated PostgreSQL database.
+
+
+Phase 11 recovery tests cover corrupted backups, foreign ownership,
+rolled-back benchmark writes and topology evidence. Run
+`npm run drill:postgres` with Docker for the disposable PostgreSQL drill.
+The drill exercises process loss on one host.
+
+
+Phase 12 tests cover minute-bucket expiry, alert thresholds, invalid
+samples and administrator access to the diagnostics endpoint.

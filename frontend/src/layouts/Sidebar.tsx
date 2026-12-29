@@ -150,7 +150,7 @@ export const Sidebar: React.FC = () => {
             aria-label="Go to projects"
             className="flex items-center rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
           >
-            <span className="text-xl font-semibold leading-none tracking-tight text-text">TestsForge</span>
+            <span className="text-xl font-semibold leading-none tracking-tight text-text">Qualyntra</span>
           </Link>
         )}
         {collapsed && <BrandLogo variant="compact" showLabel={false} linkTo="/projects" />}
@@ -254,7 +254,7 @@ export const Sidebar: React.FC = () => {
         )}
       </nav>
       <div className={`border-t border-border ${collapsed ? 'p-2 text-center' : 'p-4'}`}>
-        {!collapsed && <p className="text-xs text-text-secondary">TestsForge v0.1.0</p>}
+        {!collapsed && <p className="text-xs text-text-secondary">Qualyntra v0.1.0</p>}
       </div>
     </aside>
   );

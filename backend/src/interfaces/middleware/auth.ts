@@ -6,11 +6,13 @@ import { AppError, UnauthorizedError, ForbiddenError, NotFoundError } from '../.
 import { getAuthConfig } from '../../config.js';
 import { isProjectIdInAuthScope, projectPermission, teamCapabilities, isProjectOwnedBySubject } from './projectAccess.js';
 import { isMongoConnected } from '../../infrastructure/auth/mongoClient.js';
+import { sessionExists } from '../../application/auth/AccountSecurity.js';
 import { accountSessionValid } from '../../application/auth/PasswordRecovery.js';
 import type { UserRole } from '../../domain/auth/types.js';
 
 export interface AuthContext {
   subject: string;
+  sessionId?: string;
   email?: string;
   tenantId?: string;
   role?: UserRole;
@@ -108,12 +110,17 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
           }
         } catch { return next(new UnauthorizedError('Session unavailable')); }
       }
+      if (payload.accountSession === true && typeof payload.sessionId === 'string' &&
+          !(await sessionExists(String(payload.sub), payload.sessionId))) {
+        return next(new UnauthorizedError('Session revoked'));
+      }
       const ctx = buildAuthFromJwtPayload(payload);
       if (!ctx) {
         return next(
           new ForbiddenError('JWT must include tenantId (login token) or projects claim (array or "*")'),
         );
       }
+      if (payload.accountSession === true && typeof payload.sessionId === 'string') ctx.sessionId = payload.sessionId;
       req.auth = ctx;
       return next();
     } catch {

@@ -27,6 +27,10 @@ export async function connectMongo(uri: string): Promise<Db> {
         await recovery.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
         await recovery.createIndex({ tokenHash: 1 }, { unique: true, sparse: true });
       }
+      await nextDb.collection('accountSessions').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+      await nextDb.collection('accountSessions').createIndex({ subject: 1 });
+      await nextDb.collection('emailVerification').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+      await nextDb.collection('emailVerification').createIndex({ hash: 1 }, { unique: true, sparse: true });
       db = nextDb;
       return nextDb;
     } catch (error) {

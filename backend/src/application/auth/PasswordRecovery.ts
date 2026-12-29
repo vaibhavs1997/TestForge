@@ -48,6 +48,7 @@ export async function resetPassword(token: string, password: string): Promise<bo
   const id = String(record._id);
   // Revoke existing account sessions before changing the password.
   await db.collection('accountSessionRevocations').updateOne({ _id: id as never }, { $set: { revokedAt: Math.floor(Date.now() / 1000) } }, { upsert: true });
+  await db.collection('accountSessions').deleteMany({ subject: id });
   const result = await db.collection(getUsersCollectionName()).updateOne({ id, isActive: { $ne: false } }, { $set: { password: hash } });
   return result.matchedCount === 1;
 }

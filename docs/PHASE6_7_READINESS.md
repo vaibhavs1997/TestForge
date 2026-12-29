@@ -2,34 +2,47 @@
 
 ## Phase 6
 
-The application now shares the stored theme preference across landing, public
-and workspace routes. The workspace theme selector supports light, dark and
-system preferences. Project onboarding prioritizes API import, requirements,
-execution and reports. Test data and knowledge remain available as optional steps.
-The example OpenAPI download is a contract template. Configure an authorized
-server before executing it.
+The application shares light, dark and system theme preferences across routes.
+Project onboarding prioritizes API import, requirements, execution and reports.
+Test data and knowledge are optional. The example OpenAPI download is a
+contract template. Configure an authorized server before executing it.
 
-Review keyboard navigation, contrast and small-screen layouts on real devices
-before release. The automated browser gate covers selected journeys.
+Browser checks cover public and workspace theme persistence, mobile navigation,
+registration screens and selected project journeys. Review keyboard access,
+contrast and small-screen layouts on real devices before release.
 
-## Phase 7 account recovery
+## Phase 7 identity
 
-Account recovery is available for MongoDB-backed enterprise login. Configure
-TESTFORGE_PUBLIC_URL as the public HTTPS origin, SMTP_HOST, MAIL_FROM and the
-existing SMTP connection settings. Reset links expire after 15 minutes and
-are single-use. The token is carried in the URL fragment and removed from
-browser history on opening the page. Password changes revoke account sessions
-issued before the change. Recovery requests are rate limited in production.
+MongoDB-backed accounts support email verification, password recovery,
+TOTP authenticators, single-use recovery codes and session revocation.
+Account security is available under Settings → Security. Save recovery codes
+when shown. Enabling or disabling MFA signs out existing account sessions.
 
-Test SMTP delivery and reset against a disposable MongoDB deployment before
-launch. Configure edge rate limits for multiple instances. Existing signed
-service tokens and API keys retain their separate authorization lifecycle.
+Verified registration defaults on in production and staging. Set
+TESTFORGE_REQUIRE_VERIFIED_EMAIL=true to enable it elsewhere. An explicit false
+disables it for new registrations.
+Existing accounts without an emailVerified field remain eligible to sign in.
+Configure TESTFORGE_PUBLIC_URL as the public HTTPS origin, SMTP_HOST, MAIL_FROM
+and the existing SMTP connection settings. Set TESTFORGE_SECRET_STORE_KEY to a
+base64-encoded 32-byte key for authenticator encryption. Preserve this key
+across restarts and backups. Restrict MongoDB access to the application role
+with permission to create indexes on the account security collections.
 
-## Deployment checks
+Verification links expire after one hour and password reset links after
+15 minutes. Links use URL fragments, which are removed from browser history
+when opened. Session records expire after 12 hours. Logout revokes the current
+session when the server is reachable and always clears local state. An
+unreachable server may retain a session until expiration.
 
-Use the production configuration validation, explicit CORS origin and secret
-store key. Terminate HTTPS at the edge and redirect HTTP there. Run preflight,
-backup/restore and staging smoke tests. Review the website launch checklist for
-legal, analytics and deployment decisions. MFA, verified signup and a
-user-facing device/session inventory require a separate identity design and
-remain open until implemented and verified.
+## Release verification
+
+Run typecheck, lint, tests, production builds and browser tests. Test SMTP
+delivery, verification, recovery, MFA enrollment and session revocation against
+a disposable MongoDB deployment. Existing sessions without a session ID must
+sign in again to manage sessions.
+
+Use explicit CORS and the secret store key. Terminate HTTPS at the edge and
+redirect HTTP there. Run preflight, backup/restore and staging smoke tests.
+Review the website launch checklist for legal, analytics and deployment
+decisions. Configure shared edge rate limits for multiple instances.
+Existing signed service tokens and API keys retain their separate lifecycle.

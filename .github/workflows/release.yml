@@ -117,9 +117,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref }}
-          name: TestForge ${{ steps.version.outputs.VERSION }}
+          name: Qualyntra ${{ steps.version.outputs.VERSION }}
           body: |
-            ## TestForge ${{ steps.version.outputs.VERSION }}
+            ## Qualyntra ${{ steps.version.outputs.VERSION }}
             ### Artifacts
             - Deployment package (tar.gz)
             - Backend Docker image

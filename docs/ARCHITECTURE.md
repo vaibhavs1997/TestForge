@@ -2,7 +2,7 @@
 
 ## Current system
 
-TestForge is a browser application backed by an Express API. It imports API contracts and documentation, manages project-scoped test data and requirements, generates/maps test designs, executes requests, schedules suites, and produces reports.
+Qualyntra is a browser application backed by an Express API. It imports API contracts and documentation, manages project-scoped test data and requirements, generates/maps test designs, executes requests, schedules suites, and produces reports.
 
 ```mermaid
 flowchart LR

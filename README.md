@@ -1,10 +1,10 @@
-# TestForge
+# Qualyntra
 
 AI-powered API validation platform for creating, managing, and testing API endpoints with automated test case generation from acceptance criteria.
 
 ## Project Structure
 
-This monorepo contains the frontend and backend for TestForge.
+This monorepo contains the frontend and backend for Qualyntra.
 
 ```text
 TestForge/
@@ -315,7 +315,7 @@ HTTP Request -> Route -> Controller -> Use Case -> Repository -> Storage
 
 ## Deployment Workflow
 
-TestForge follows a dev -> prod branching model with versioned releases.
+Qualyntra follows a dev -> prod branching model with versioned releases.
 
 | Branch | Purpose | Access |
 |--------|---------|--------|
@@ -369,3 +369,7 @@ and verification limits.
 
 The admin diagnostics endpoint provides bounded, process-local HTTP incident
 signals. See [Phase 12](docs/PHASE12_OBSERVABILITY.md) for access and limitations.
+
+## Product branding
+
+Qualyntra is the product name. Existing TestForge environment variables, package names, browser storage keys and CLI commands remain supported for deployment compatibility.

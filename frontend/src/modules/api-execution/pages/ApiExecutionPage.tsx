@@ -518,7 +518,7 @@ function createDraft(): RequestDraft {
     auth: createDefaultAuth(),
     bodyMode: 'none',
     rawBodyType: 'json',
-    rawBody: '{\n  "name": "TestForge"\n}',
+    rawBody: '{\n  "name": "Qualyntra"\n}',
     formDataRows: [createIdRow()],
     urlEncodedRows: [createIdRow()],
     binaryFile: null,

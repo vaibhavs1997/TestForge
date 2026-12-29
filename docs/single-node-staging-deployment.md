@@ -1,9 +1,9 @@
-# TestForge single-node staging deployment
+# Qualyntra single-node staging deployment
 
 ## Supported topology
 
 ```text
-HTTPS/domain -> existing reverse proxy -> TestForge frontend (nginx)
+HTTPS/domain -> existing reverse proxy -> Qualyntra frontend (nginx)
                                         -> /api -> backend -> persistent Docker volume (/app/data)
 ```
 
@@ -53,7 +53,7 @@ that volume in host-level/off-host backup policy.
 Use the authenticated backup API/UI only with a global administrator. Backup
 metadata and archive paths are validated before restore; restore replaces the
 current data directory, so first take a fresh backup and test restoration on an
-isolated staging clone. Backups are not additionally encrypted by TestForge;
+isolated staging clone. Backups are not additionally encrypted by Qualyntra;
 encrypt the Docker volume and off-host backup destination with platform controls.
 
 ## Upgrade, restart, and rollback

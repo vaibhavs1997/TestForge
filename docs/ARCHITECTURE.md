@@ -109,3 +109,13 @@ The quality workspace uses project-scoped records for evaluation datasets, compa
 Workspaces and major subpages load on demand. Project mapping summaries are
 batched, and dataset row pages are filtered within the authorized project.
 See [Phase 5 performance](PHASE5_PERFORMANCE.md) for budgets and limitations.
+
+## Phase 9 AI workbench
+
+The quality workbench stores proposals, routing policies and usage records in
+the existing project-scoped workspace collections. The application governance
+layer meters configured provider generation through the shared provider
+manager. Proposal application writes draft designs and records test case
+versions. The version store remains file-backed and requires shared durable
+storage for multi-host deployments. See [Phase 9](PHASE9_AI.md) for recovery
+and deployment limits.

@@ -202,12 +202,20 @@ export class ManageAIProviders {
   }
 
   /** Generate a deterministic placeholder response. NO external API calls. */
+  private generationHook?: (provider: AIProviderEntity, messages: AIProviderMessage[], options?: AIProviderGenerateOptions) => Promise<AIProviderGenerateResult>;
+  setGenerationHook(hook: NonNullable<ManageAIProviders['generationHook']>) { this.generationHook = hook; }
+
   async generate(
     id: string,
     messages: AIProviderMessage[],
     options?: AIProviderGenerateOptions
   ): Promise<AIProviderGenerateResult> {
     const provider = await this.getProvider(id);
+    return this.generationHook ? this.generationHook(provider, messages, options) : this.generateDirect(provider, messages, options);
+  }
+
+  /** Internal provider invocation used by the governance layer. */
+  async generateDirect(provider: AIProviderEntity, messages: AIProviderMessage[], options?: AIProviderGenerateOptions) {
     return this.resolutionService.generate(provider, messages, options);
   }
 
@@ -218,7 +226,11 @@ export class ManageAIProviders {
     options?: AIProviderGenerateOptions
   ): AsyncGenerator<any> {
     const provider = await this.getProvider(id);
-    yield* this.resolutionService.stream(provider, messages, options);
+    if (this.generationHook) {
+      const result = await this.generationHook(provider, messages, options);
+      yield { content: result.content, done: false, index: 0 };
+      yield { content: '', done: true, index: 1, usage: result.usage, cost: result.cost };
+    } else yield* this.resolutionService.stream(provider, messages, options);
   }
 
   /** List all supported provider types. */

@@ -1,3 +1,4 @@
+import { AiWorkbench } from './AiWorkbench';
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiAxios } from '../../services/apiAxios';
@@ -47,7 +48,7 @@ export function QualityPage({ projectId }: { projectId: string }) {
   const reviews = useQualityQuery<Review[]>(projectId, 'reviews', base + '/reviews');
   const datasets = useQualityQuery<Dataset[]>(projectId, 'datasets', base + '/evaluation-datasets');
   const runs = useQualityQuery<EvaluationRun[]>(projectId, 'runs', base + '/evaluation-runs');
-  const [tab, setTab] = useState<'overview' | 'knowledge' | 'evaluations' | 'reviews' | 'release' | 'regression' | 'maintenance'>('overview');
+  const [tab, setTab] = useState<'overview' | 'knowledge' | 'evaluations' | 'reviews' | 'release' | 'regression' | 'maintenance' | 'workbench'>('overview');
   const [provider, setProvider] = useState('');
   const [compareProviders, setCompareProviders] = useState<string[]>([]);
   const [operations, setOperations] = useState('');
@@ -78,7 +79,7 @@ export function QualityPage({ projectId }: { projectId: string }) {
     <header><h1 className='text-2xl font-semibold text-text'>Quality intelligence</h1>
       <p className='text-sm text-text-secondary'>Review evidence, compare models and prepare release summaries.</p></header>
     <nav aria-label='Quality sections' className='flex flex-wrap gap-2'>
-      {(['overview','knowledge','evaluations','reviews','regression','maintenance','release'] as const).map(t => <Button key={t} size='sm'
+      {(['overview','knowledge','evaluations','reviews','regression','maintenance','workbench','release'] as const).map(t => <Button key={t} size='sm'
         variant={tab === t ? 'default' : 'outline'} onClick={() => { setTab(t); setOutput(''); setNotice(''); }}>{t[0].toUpperCase() + t.slice(1)}</Button>)}
     </nav>
     {(notice || error) && <p role='status' className='rounded-lg border border-border p-3 text-sm'>{notice || error?.message}</p>}
@@ -133,6 +134,7 @@ export function QualityPage({ projectId }: { projectId: string }) {
       }, true, true)}>Rank plans</Button>
       <Button variant='outline' disabled={busy} onClick={() => void action('/business-rule-suggestions', {}, true, true)}>Suggest business rules</Button>
     </section>}
+    {tab === 'workbench' && <AiWorkbench key={projectId} projectId={projectId} base={base} providers={providers.data || []} />}
     {tab === 'maintenance' && <MaintenancePanel projectId={projectId} url={base + '/maintenance-suggestions'} />}
     {tab === 'release' && <section className={panel}><h2 className='font-semibold'>Release narrative</h2>
       <Button disabled={busy} onClick={() => void action('/release-narrative', provider ? { providerId: provider } : {}, true)}>Generate narrative</Button>

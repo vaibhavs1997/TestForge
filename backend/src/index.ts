@@ -1,3 +1,4 @@
+import { createPhase9Routes } from './interfaces/ai-provider/Phase9Routes.js';
 import { workerHeartbeatSummary } from './infrastructure/metrics/WorkerHeartbeats.js';
 import { createQualityIntelligenceRoutes } from './interfaces/ai-provider/QualityIntelligenceRoutes.js';
 import { automationRoutes } from './interfaces/automation/AutomationRoutes.js';
@@ -328,6 +329,7 @@ async function bootstrap(): Promise<void> {
     res.send(metrics.getMetrics());
   }));
 
+  app.use('/api', createPhase9Routes());
   app.use('/api', qualityRoutes);
   app.use('/api', createQualityIntelligenceRoutes(retrieval));
   app.use('/api', historyRoutes);

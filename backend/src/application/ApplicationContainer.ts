@@ -1,3 +1,4 @@
+import { ProjectAiGovernance } from './ai/ProjectAiGovernance.js';
 import { QualityReviewSubscriber } from './ai/QualityReviewSubscriber.js';
 // ApplicationContainer - Central dependency container
 // Constructs all repositories, services, and shared use cases exactly once.
@@ -209,6 +210,8 @@ export class ApplicationContainer {
     this.aiProviderRegistry,
     this.aiProviderResolutionService
   );
+
+  readonly aiGovernance = new ProjectAiGovernance(this.manageAIProviders, this.workspaceStore);
 
   // ─── RecommendationEngine ──────────────────────────────
   readonly recommendationEngine = new RecommendationEngine(
@@ -447,6 +450,9 @@ export class ApplicationContainer {
   });
   readonly activityStreamHub = new ActivityStreamHub(this.eventBus);
   readonly authService = new AuthService();
+  constructor() {
+    this.manageAIProviders.setGenerationHook((provider, messages, options) => this.aiGovernance.invoke(provider, messages, options));
+  }
 }
 
 // Singleton instance shared across the application

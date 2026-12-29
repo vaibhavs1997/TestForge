@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { readJsonArray, updateJsonArray } from '../persistence/WorkspaceStore.js';
 
-export type QualityCollection = 'evaluation-datasets' | 'evaluation-runs' | 'reviews';
+export type QualityCollection = 'evaluation-datasets' | 'evaluation-runs' | 'reviews' | 'test-proposals' | 'ai-routing' | 'ai-usage';
 export class QualityRecordRepository {
   private file(projectId: string, collection: QualityCollection) {
     if (!/^[\w-]{1,128}$/.test(projectId)) throw new Error('Invalid project identifier');
@@ -25,6 +25,17 @@ export class QualityRecordRepository {
       });
       result = [...rows.filter(r => r.projectId === projectId), ...added];
       return [...rows, ...added];
+    });
+    return result;
+  }
+  async mutate<T extends { projectId: string }, R>(projectId: string, collection: QualityCollection,
+    change: (rows: T[]) => { rows: T[]; result: R }): Promise<R> {
+    let result!: R;
+    await updateJsonArray<T>(this.file(projectId, collection), [], rows => {
+      const next = change(rows);
+      if (next.rows.some(row => row.projectId !== projectId)) throw new Error('Project mismatch');
+      result = next.result;
+      return next.rows;
     });
     return result;
   }

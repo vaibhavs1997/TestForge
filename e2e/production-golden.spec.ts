@@ -404,11 +404,18 @@ test('quality reviews and evaluations stay project scoped', async ({ request, pa
   const datasets = await unwrap(await request.get(root + '/quality/evaluation-datasets', { headers: auth }));
   expect(datasets[0].id).toBe(dataset.id);
   expect((await request.get(root + '/quality/reviews', { headers: headers([]) })).status()).toBe(403);
+  const maintenance = await unwrap(await request.get(root + '/quality/maintenance-suggestions', { headers: auth }));
+  expect(maintenance).toMatchObject({ total: 0, suggestions: [], historyWindow: 10 });
+  expect((await request.get(root + '/quality/maintenance-suggestions', { headers: headers([]) })).status()).toBe(403);
+
   await page.addInitScript(jwtToken => sessionStorage.setItem('testforge_jwt', jwtToken), token([project.id]));
   await page.goto('/projects/' + project.id + '/execution/quality');
   await expect(page.getByRole('heading', { name: 'Quality intelligence' })).toBeVisible();
   await page.getByRole('button', { name: 'Reviews' }).click();
   await expect(page.getByText(/coverage ·/).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Maintenance' }).click();
+  await expect(page.getByText('No suggestions found.')).toBeVisible();
+
 });
 
 
@@ -455,4 +462,40 @@ test('row pages preserve legacy responses and scope search and sorting to a proj
     headers: headers([project.id]), data: { datasetId: dataset.id, rowId: legacy[0].id, field: 'name', value: 'Bob' }
   }));
   expect(unique.duplicate).toBe(true);
+});
+test('AI workbench proposals require review and stay project scoped', async ({ request, page }) => {
+  const project = await unwrap(await request.post(api + '/projects', { headers: headers('*'),
+    data: { name: 'Phase 9 workbench', projectKey: 'phase9-' + Date.now() } }));
+  const root = api + '/projects/' + project.id;
+  const auth = headers([project.id]);
+  const contract = JSON.stringify({ openapi: '3.0.0', info: { title: 'Workbench', version: '1' },
+    paths: { '/widgets': { get: { operationId: 'listWidgets', responses: { '200': { description: 'ok' } } } } } });
+  await unwrap(await request.post(root + '/import', { headers: { ...auth, 'content-type': 'multipart/form-data; boundary=e2e' },
+    data: '--e2e\r\nContent-Disposition: form-data; name="file"; filename="fixture.json"\r\nContent-Type: application/json\r\n\r\n' + contract + '\r\n--e2e--\r\n' }));
+  const services = await unwrap(await request.get(root + '/services', { headers: auth }));
+  const operations = await unwrap(await request.get(root + '/services/' + services[0].id + '/apis', { headers: auth }));
+  const environment = await unwrap(await request.post(root + '/environments', { headers: auth, data: { name: 'Test', baseUrl: 'https://example.com' } }));
+  const dataset = await unwrap(await request.post(root + '/test-data/datasets', { headers: auth, data: { name: 'Widgets' } }));
+  const requirement = await unwrap(await request.post(root + '/requirements', { headers: auth, data: {
+    title: 'List widgets', approvalStatus: 'Approved', acceptanceCriteria: ['Returns HTTP 200'],
+  } }));
+  const refs = { requirementId: requirement.id, operationId: operations[0].id, environmentId: environment.id, datasetId: dataset.id };
+  const draft = await unwrap(await request.post(root + '/quality/conversation-draft', { headers: auth,
+    data: { ...refs, messages: [{ role: 'user', content: 'List widgets returns HTTP 200' }] } }));
+  expect((await request.post(root + '/quality/test-proposals/' + draft.id + '/apply', { headers: auth })).status()).toBe(409);
+  await unwrap(await request.post(root + '/quality/test-proposals/' + draft.id + '/decision', { headers: auth, data: { decision: 'approved' } }));
+  const applied = await unwrap(await request.post(root + '/quality/test-proposals/' + draft.id + '/apply', { headers: auth }));
+  expect(applied.status).toBe('applied');
+  expect(applied.events.map((e: any) => e.action)).toEqual(['proposed','approved','applied']);
+  expect((await request.get(root + '/quality/test-proposals', { headers: headers([]) })).status()).toBe(403);
+  const repair = await unwrap(await request.post(root + '/quality/test-proposals', { headers: auth,
+    data: { kind: 'repair', designId: applied.designId, assertions: [{ type: 'status', operator: 'equals', path: '', expected: 201 }] } }));
+  expect(repair.status).toBe('pending');
+  const ranking = await unwrap(await request.post(root + '/quality/risk-ranking', { headers: auth, data: { changedOperationIds: [operations[0].id] } }));
+  expect(Array.isArray(ranking)).toBeTruthy();
+  await page.addInitScript(jwtToken => sessionStorage.setItem('testforge_jwt', jwtToken), token([project.id]));
+  await page.goto('/projects/' + project.id + '/execution/quality');
+  await page.getByRole('button', { name: 'Workbench' }).click();
+  await expect(page.getByRole('heading', { name: 'Proposal review and audit' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /List widgets returns HTTP 200/ }).first()).toBeVisible();
 });

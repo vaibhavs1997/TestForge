@@ -22,4 +22,18 @@ describe('quality workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(mocks.post).toHaveBeenCalledWith('/api/projects/p/quality/reviews/review1/decision', { decision: 'approved' }));
   });
+  it('shows project-scoped maintenance evidence and refreshes it', async () => {
+    mocks.get.mockImplementation(async (url: string) => ({ data: { data: url.endsWith('/maintenance-suggestions') ?
+      { total: 1, historyWindow: 10, suggestions: [{ kind: 'assertion-review', priority: 'medium',
+        planIds: ['plan1'], evidenceIds: ['run1:0'], reason: 'Assertions failed.', action: 'Review the contract.' }] } :
+      url.endsWith('/quality-summary') ? { counts: {}, uncoveredApprovedRequirements: [] } : [] } }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><QualityPage projectId='p' /></QueryClientProvider>);
+    fireEvent.click(screen.getByRole('button', { name: 'Maintenance' }));
+    await screen.findByText('Assertions failed.');
+    expect(screen.getByText('Evidence: run1:0')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh suggestions' }));
+    await waitFor(() => expect(mocks.get.mock.calls.filter(([url]) => url.endsWith('/maintenance-suggestions')).length).toBeGreaterThan(1));
+    expect(mocks.get).toHaveBeenCalledWith('/api/projects/p/quality/maintenance-suggestions');
+  });
 });

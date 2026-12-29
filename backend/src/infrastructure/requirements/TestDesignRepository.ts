@@ -1,4 +1,5 @@
-import { workspaceDirectories, readJsonArray, writeJsonArray } from '../persistence/WorkspaceStore.js';
+import { ConflictError } from '../../shared/errors.js';
+import { workspaceDirectories, readJsonArray, writeJsonArray, updateJsonArray } from '../persistence/WorkspaceStore.js';
 // TestDesignRepository - File-based repository implementation
 import * as path from 'path';
 import { TestDesignEntity } from '../../domain/requirements/TestDesignEntity.js';
@@ -54,6 +55,20 @@ export class TestDesignRepository {
       }
     }
     throw new Error(`Test Design with id ${id} not found`);
+  }
+
+  /** Compare and update under the workspace write lock. */
+  async updateDraftIfUnchanged(expected: TestDesignEntity, assertions: TestDesignEntity['assertions']) {
+    let updated!: TestDesignEntity;
+    await updateJsonArray<TestDesignEntity>(this.getDesignsFilePath(expected.projectId), [], rows => {
+      const index = rows.findIndex(d => d.id === expected.id && d.projectId === expected.projectId);
+      if (index < 0 || JSON.stringify(rows[index]) !== JSON.stringify(expected)) throw new ConflictError('The design changed. Create a new proposal.');
+      updated = { ...rows[index], assertions, status: 'Draft', updatedAt: Date.now() };
+      rows[index] = updated;
+      return rows;
+    });
+    if (this.eventPublisher) await this.eventPublisher.updated('design', updated.id, updated.projectId, 'TestDesign', expected as any, updated as any);
+    return updated;
   }
 
   async delete(id: string): Promise<void> {

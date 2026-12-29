@@ -86,3 +86,7 @@ Phase 11 recovery tests cover corrupted backups, foreign ownership,
 rolled-back benchmark writes and topology evidence. Run
 `npm run drill:postgres` with Docker for the disposable PostgreSQL drill.
 The drill exercises process loss on one host.
+
+
+Phase 12 tests cover minute-bucket expiry, alert thresholds, invalid
+samples and administrator access to the diagnostics endpoint.

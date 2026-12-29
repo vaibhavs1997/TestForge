@@ -25,7 +25,7 @@ Request validation is implemented in feature DTOs/domain validators and frontend
 
 ## Rate limiting, logging, webhooks, and backups
 
-Non-development `/api` requests use an in-memory IP rate limiter (100 requests per 15 minutes) unless `RATE_LIMIT_ENABLED=false`. It is not shared across replicas. Logging is centralized under `backend/src/infrastructure/logging` and should receive redacted data. Project resource parameters and control-plane body/query references are checked by the shared route authorizer before controllers run. Webhook routes and backup/restore code require dedicated review. Backups use a separate raw format with SHA-256 integrity manifests; exports remain redacted. Restore is offline-only and retains the previous data directory. Backups are not additionally encrypted by TestForge.
+Non-development `/api` requests use an in-memory IP rate limiter (100 requests per 15 minutes) unless `RATE_LIMIT_ENABLED=false`. It is not shared across replicas. Logging is centralized under `backend/src/infrastructure/logging` and should receive redacted data. Project resource parameters and control-plane body/query references are checked by the shared route authorizer before controllers run. Webhook routes and backup/restore code require dedicated review. Backups use a separate raw format with SHA-256 integrity manifests; exports remain redacted. Restore is offline-only and retains the previous data directory. Backups are not additionally encrypted by Qualyntra.
 
 ## Invariants
 
@@ -38,7 +38,7 @@ Non-development `/api` requests use an in-memory IP rate limiter (100 requests p
 
 - The rate limiter is process-local. Client addresses come from Express, which ignores forwarded headers unless explicit proxy IPs or CIDRs are configured using `TESTFORGE_TRUSTED_PROXIES`. Configure only controlled proxy hops and restrict direct backend access. Use a shared store or edge rate limiting for multiple replicas.
 - The current single-node JSON/file persistence, scheduler, activity hub, and durable worker are not suitable for multi-replica deployment.
-- TestForge does not additionally encrypt backup archives; deployment storage/off-host backup encryption is required operationally.
+- Qualyntra does not additionally encrypt backup archives; deployment storage/off-host backup encryption is required operationally.
 - The frontend API workspace can hold request credentials in browser/session state for the active workflow; this is a deliberate compatibility behavior and requires care when changing persistence.
 
 ## Backup and restore operations
@@ -47,7 +47,7 @@ Stop the server before offline maintenance. From the repository root, run `npm r
 
 Raw backups preserve exact bytes, including the encrypted secret store and any development key file. Treat the entire backup as sensitive, restrict filesystem access, and encrypt deployment/off-host storage. In production the external secret-store key must be restored separately. Never share raw backups as project exports. Legacy redacted backups cannot be restored as recoverable snapshots.
 
-Restore checks the backup ID, schema, size, file count and manifest. It stages data outside the live directory and verifies the staged copy before swapping directories. It preserves nested backups and retains `data.restore-previous-*` for rollback. Restart TestForge after restore; remove old rollback copies only after verifying recovery.
+Restore checks the backup ID, schema, size, file count and manifest. It stages data outside the live directory and verifies the staged copy before swapping directories. It preserves nested backups and retains `data.restore-previous-*` for rollback. Restart Qualyntra after restore; remove old rollback copies only after verifying recovery.
 
 ## PostgreSQL project registry
 
@@ -86,3 +86,8 @@ The [Phase 11 restore rehearsal](PHASE11_DEPLOYMENT_VERIFICATION.md) copies
 sensitive volume data into a temporary directory. Run it on a protected
 filesystem. It leaves source backups intact and does not verify PostgreSQL
 or MongoDB restores.
+
+
+The Phase 12 diagnostics endpoint requires global administrative access.
+When authentication is disabled it accepts loopback requests only. Its
+bounded aggregates omit request paths, identities and payloads.

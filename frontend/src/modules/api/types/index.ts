@@ -29,7 +29,7 @@ export interface Service {
     raw: Record<string, unknown>;
   } | null;
   contractRefreshRequired?: boolean;
-  /** Derived service metadata used by TestForge */
+  /** Derived service metadata used by Qualyntra */
   derived?: {
     baseUrl: string;
     importKey: string | null;
@@ -93,7 +93,7 @@ export interface Operation {
     responseContentTypes: string[];
   } | null;
   contractRefreshRequired?: boolean;
-  /** Derived operation data used by TestForge */
+  /** Derived operation data used by Qualyntra */
   derived?: {
     requestUrl: string | null;
     sampleRequestBody: Record<string, unknown> | null;

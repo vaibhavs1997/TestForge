@@ -4,7 +4,7 @@ test('public launch pages, links and metadata', async ({ page, request }, testIn
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('/');
-  await expect(page).toHaveTitle(/TestForge/);
+  await expect(page).toHaveTitle(/Qualyntra/);
   await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /API tests/);
   await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', /og-preview.png$/);
   for (const href of ['/favicon.png', '/og-preview.png', '/robots.txt']) {
@@ -20,13 +20,13 @@ test('public launch pages, links and metadata', async ({ page, request }, testIn
   await testInfo.attach('local-page-load.json', { body: JSON.stringify(timings), contentType: 'application/json' });
   await page.getByRole('link', { name: 'Privacy Policy' }).click();
   await expect(page.getByRole('heading', { name: 'Privacy Policy' })).toBeVisible();
-  await expect(page).toHaveTitle('Privacy Policy | TestForge');
+  await expect(page).toHaveTitle('Privacy Policy | Qualyntra');
   await page.getByRole('link', { name: 'Terms & Conditions' }).click();
   await expect(page.getByRole('heading', { name: 'Terms & Conditions' })).toBeVisible();
   await page.goto('/missing-launch-page');
   await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
   await page.getByRole('link', { name: 'Back to home' }).click();
-  await expect(page).toHaveTitle(/TestForge/);
+  await expect(page).toHaveTitle(/Qualyntra/);
   expect(errors).toEqual([]);
 });
 

@@ -199,30 +199,6 @@ try {
   assert.ok(exits.every(([code]) => code === 0));
   assert.equal((await historyStore.run(() => new TestCaseHistoryRepository().load(project.id), false)).versions.length, 5);
 
-  // A process lost before COMMIT must not leave partial history behind.
-  const crashCode = `
-    import { PostgresConnection } from ${JSON.stringify(moduleUrl('infrastructure/database/PostgresConnection.js'))};
-    const db = new PostgresConnection({ enabled: true, databaseUrl: process.env.TESTFORGE_PROJECT_DATABASE_URL,
-      ssl: false, maxPoolSize: 2, connectionTimeoutMs: 3000 });
-    await db.withTransaction(async client => {
-      await client.query('INSERT INTO testforge.execution_history(project_id,run_id,recorded_at,payload) VALUES ($1,$2,1,$3)',
-        [process.env.TEST_PROJECT, 'crash-run', '{}']);
-      process.stdout.write('inserted');
-      await new Promise(() => { setInterval(() => {}, 1000); });
-    });
-  `;
-  const crashing = spawn(process.execPath, ['--input-type=module', '-e', crashCode], {
-    env: { ...env, TEST_PROJECT: project.id }, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
-  let inserted = false;
-  crashing.stdout.on('data', () => { inserted = true; });
-  try { await eventually(() => inserted); }
-  finally {
-    if (crashing.exitCode === null && !crashing.signalCode) {
-      const done = once(crashing, 'exit'); crashing.kill(); await done;
-    }
-  }
-  await eventually(async () => (await db.query(
-    'SELECT run_id FROM testforge.execution_history WHERE project_id=$1 AND run_id=$2', [project.id, 'crash-run'])).rows.length === 0);
   env.TESTFORGE_SHARED_TEST_HISTORY = 'true';
   // Verify encrypted migration, rotation, old-key rejection and rollback.
   process.env.TESTFORGE_SECRET_STORE_KEY = env.TESTFORGE_SECRET_STORE_KEY;
@@ -248,6 +224,30 @@ try {
   assert.equal((await db.query("SELECT to_regclass('testforge.execution_history') AS name")).rows[0].name, null);
   assert.equal((await migrateExecutionHistory(db, true)).status, 'applied');
   assert.equal((await migrateExecutionHistory(db, true)).status, 'already applied');
+  // A process lost before COMMIT must not leave partial history behind.
+  const crashCode = `
+    import { PostgresConnection } from ${JSON.stringify(moduleUrl('infrastructure/database/PostgresConnection.js'))};
+    const db = new PostgresConnection({ enabled: true, databaseUrl: process.env.TESTFORGE_PROJECT_DATABASE_URL,
+      ssl: false, maxPoolSize: 2, connectionTimeoutMs: 3000 });
+    await db.withTransaction(async client => {
+      await client.query('INSERT INTO testforge.execution_history(project_id,run_id,recorded_at,payload) VALUES ($1,$2,1,$3)',
+        [process.env.TEST_PROJECT, 'crash-run', '{}']);
+      process.stdout.write('inserted');
+      await new Promise(() => { setInterval(() => {}, 1000); });
+    });
+  `;
+  const crashing = spawn(process.execPath, ['--input-type=module', '-e', crashCode], {
+    env: { ...env, TEST_PROJECT: project.id }, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+  let inserted = false;
+  crashing.stdout.on('data', () => { inserted = true; });
+  try { await eventually(() => inserted); }
+  finally {
+    if (crashing.exitCode === null && !crashing.signalCode) {
+      const done = once(crashing, 'exit'); crashing.kill(); await done;
+    }
+  }
+  await eventually(async () => (await db.query(
+    'SELECT run_id FROM testforge.execution_history WHERE project_id=$1 AND run_id=$2', [project.id, 'crash-run'])).rows.length === 0);
   process.env.TESTFORGE_SHARED_EXECUTION_HISTORY = 'true';
   const executionHistory = new ExecutionHistoryRepository();
   assert.equal((await historyStore.run(() => executionHistory.page(project.id, 1), false)).items[0].integrityValid, true);

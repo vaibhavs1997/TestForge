@@ -1,4 +1,4 @@
-# TestForge Phase 1 verification
+# Qualyntra Phase 1 verification
 
 The verified target is a single backend with persistent storage. The Windows ARM64
 checkout ran Node 24.19.0. Docker used Node 22 Alpine and nginx. The tests used

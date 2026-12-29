@@ -1,10 +1,10 @@
-# TestForge
+# Qualyntra
 
 AI-powered API validation platform for creating, managing, and testing API endpoints with automated test case generation from acceptance criteria.
 
 ## Project Structure
 
-This monorepo contains the frontend and backend for TestForge.
+This monorepo contains the frontend and backend for Qualyntra.
 
 ```text
 TestForge/
@@ -315,24 +315,28 @@ HTTP Request -> Route -> Controller -> Use Case -> Repository -> Storage
 
 ## Deployment Workflow
 
-TestForge follows a dev -> prod branching model with versioned releases.
+Qualyntra uses `master` for staging integration and `main` for production
+promotion. A branch merge does not by itself verify that an environment has
+deployed successfully.
 
-| Branch | Purpose | Access |
-|--------|---------|--------|
-| `master` | Development and active integration | PRs merge here, auto-tested |
-| `main` | Production releases | Manual promotion only with tags |
+| Branch | Purpose | Promotion path |
+|--------|---------|----------------|
+| `master` | Staging integration | Feature and fix PRs run CI here |
+| `main` | Production release | Release PRs must originate from this repository's `master` |
 
-### Release Process
+### Release process
 
-1. Create a feature branch and submit a PR to `master`
-2. PR is tested automatically
-3. PR is merged to `master` after approval
-4. When ready to release, go to GitHub Actions -> Release to Production
-5. Enter a version like `v1.0.0`
-6. The workflow creates a tag and promotes code to `main`
-7. Production deployment is triggered from `main`
+1. Open a PR to `master` and review its CI results before merging.
+2. Verify the staging environment and its deployment evidence.
+3. Open a PR from `master` to `main`. Review the release diff and all CI checks.
+4. Merge the approved release PR, then create an appropriate version tag on
+   the production commit to run the release packaging workflow.
+5. Verify the production deployment through the configured hosting system.
+   The release workflow packages artifacts and creates a GitHub Release; it
+   does not itself deploy the application.
 
-
+See the [staging deployment guide](docs/single-node-staging-deployment.md) for
+runtime configuration and verification.
 ## Website launch readiness
 
 See the [website launch checklist](docs/LAUNCH_CHECKLIST.md) for the 20-item review, deployment settings and remaining launch decisions.
@@ -363,3 +367,13 @@ Phase 11 also includes isolated volume restore rehearsals, disposable
 PostgreSQL recovery drills, workspace benchmarks and topology evidence review.
 Multi-replica deployment remains blocked. See the linked guide for commands
 and verification limits.
+
+
+### Phase 12 operational diagnostics
+
+The admin diagnostics endpoint provides bounded, process-local HTTP incident
+signals. See [Phase 12](docs/PHASE12_OBSERVABILITY.md) for access and limitations.
+
+## Product branding
+
+Qualyntra is the product name. Existing TestForge environment variables, package names, browser storage keys and CLI commands remain supported for deployment compatibility.

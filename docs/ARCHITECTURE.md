@@ -2,7 +2,7 @@
 
 ## Current system
 
-TestForge is a browser application backed by an Express API. It imports API contracts and documentation, manages project-scoped test data and requirements, generates/maps test designs, executes requests, schedules suites, and produces reports.
+Qualyntra is a browser application backed by an Express API. It imports API contracts and documentation, manages project-scoped test data and requirements, generates/maps test designs, executes requests, schedules suites, and produces reports.
 
 ```mermaid
 flowchart LR
@@ -143,3 +143,10 @@ distributed operation. See [Phase 11](PHASE11_DEPLOYMENT_VERIFICATION.md).
 Phase 11 adds isolated volume restoration, disposable recovery drills and
 workspace lock benchmarks. Operator-supplied topology evidence cannot
 override the runtime guard. See [Phase 11](PHASE11_DEPLOYMENT_VERIFICATION.md).
+
+
+### Phase 12 diagnostics
+
+HTTP instrumentation feeds fixed-size, process-local minute buckets.
+The global administrative API exposes aggregate diagnostics without request
+identifiers. See [Phase 12](PHASE12_OBSERVABILITY.md).

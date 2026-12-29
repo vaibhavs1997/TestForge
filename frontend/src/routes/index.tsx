@@ -24,6 +24,7 @@ const PageLoader = () => (
 // Lazy load pages for route-based code splitting
 const DashboardPage = lazy(() => import('../modules/dashboard/pages/DashboardPage'));
 const ImportCenterPage = lazy(() => import('../modules/import/pages/ImportCenterPage'));
+const ObservabilityPage = lazy(() => import('../modules/observability/ObservabilityPage'));
 const ShowcasePage = lazy(() => import('../app/ShowcasePage'));
 
 /**
@@ -69,6 +70,9 @@ export const AppRoutes = () => (
             </Suspense>
           }
         />
+        <Route path="/admin/observability" element={
+          <Suspense fallback={<PageLoader />}><ObservabilityPage /></Suspense>
+        } />
         <Route path={appPaths.settings} element={<SettingsRoutes />} />
         <Route
           path={appPaths.showcase}

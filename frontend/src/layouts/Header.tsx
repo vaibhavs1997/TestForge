@@ -1,7 +1,7 @@
 // External libraries
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Sun, Moon, Home, FolderKanban } from 'lucide-react';
+import { Home, FolderKanban } from 'lucide-react';
 
 // Components
 import { SessionBadge } from '../components/shared/SessionBadge';
@@ -10,7 +10,7 @@ import { useThemeStore } from '../store/themeStore';
 import { appPaths } from '../routes/paths';
 
 export const Header: React.FC = () => {
-  const { theme, toggleTheme } = useThemeStore();
+  const { preference, setPreference } = useThemeStore();
   const location = useLocation();
   const isInsideProject = /^\/projects\/[^/]+/.test(location.pathname);
   const isProjectsPage = location.pathname === appPaths.projects;
@@ -92,14 +92,16 @@ export const Header: React.FC = () => {
             Projects
           </Link>
         )}
-        <button
-          onClick={toggleTheme}
-          className="rounded-lg p-2 text-text-secondary hover:bg-surface hover:text-text transition-colors"
-          aria-label={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
-          title={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
+        <select
+          aria-label="Color theme"
+          value={preference}
+          onChange={event => setPreference(event.target.value as 'light' | 'dark' | 'system')}
+          className="rounded-lg border border-border bg-surface px-2 py-2 text-sm text-text focus-visible:outline-primary"
         >
-          {theme === 'light' ? <Moon className="h-5 w-5" aria-hidden /> : <Sun className="h-5 w-5" aria-hidden />}
-        </button>
+          <option value="system">System theme</option>
+          <option value="light">Light theme</option>
+          <option value="dark">Dark theme</option>
+        </select>
       </div>
     </header>
   );

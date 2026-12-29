@@ -1,5 +1,6 @@
 import React, { Suspense, lazy } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
+import { PasswordRecoveryPage } from '../modules/auth/components/PasswordRecoveryPage';
 import { AppShell } from '../layouts/AppShell';
 import { ProjectRoutes } from '../modules/project/routes';
 import { SettingsRoutes } from '../modules/settings';
@@ -37,6 +38,8 @@ const ProjectModuleRedirect: React.FC<{ module: ProjectModule }> = ({ module }) 
 export const AppRoutes = () => (
   <Routes>
     <Route path={appPaths.root} element={<LandingPage />} />
+    <Route path="/forgot-password" element={<PasswordRecoveryPage />} />
+    <Route path="/reset-password" element={<PasswordRecoveryPage reset />} />
     <Route path="/privacy" element={<PublicInformationPage page="privacy" />} />
     <Route path="/terms" element={<PublicInformationPage page="terms" />} />
     <Route element={<GuestOnly />}>

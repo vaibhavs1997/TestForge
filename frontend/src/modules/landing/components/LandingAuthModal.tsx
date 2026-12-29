@@ -63,7 +63,7 @@ export const LandingAuthModal: React.FC<LandingAuthModalProps> = ({
         <CardHeader className="shrink-0 border-b border-white/[0.06] pb-4">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <CardTitle id="landing-auth-title" className="text-xl text-white">
+              <CardTitle id="landing-auth-title" className="text-xl text-text">
                 {title}
               </CardTitle>
               <CardDescription className="mt-1 text-text-secondary">{subtitle}</CardDescription>
@@ -87,7 +87,7 @@ export const LandingAuthModal: React.FC<LandingAuthModalProps> = ({
           ) : !loginRequired ? (
             <div className="space-y-4 text-sm text-text-secondary">
               <p>
-                This environment runs in open development mode. Configure{' '}
+                This workspace is available without an account. For account-based access, configure{' '}
                 <code className="text-xs text-primary">MONGODB_URI</code> and{' '}
                 <code className="text-xs text-primary">TESTFORGE_JWT_SECRET</code> on the backend to
                 enable enterprise accounts.

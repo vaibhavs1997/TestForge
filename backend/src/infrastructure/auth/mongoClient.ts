@@ -22,6 +22,11 @@ export async function connectMongo(uri: string): Promise<Db> {
       await nextClient.connect();
       const nextDb = nextClient.db();
       await nextDb.collection(configuredUsersCollection()).createIndex({ id: 1 }, { unique: true });
+      if (process.env.TESTFORGE_PUBLIC_URL && process.env.SMTP_HOST && process.env.MAIL_FROM) {
+        const recovery = nextDb.collection('passwordRecovery');
+        await recovery.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+        await recovery.createIndex({ tokenHash: 1 }, { unique: true, sparse: true });
+      }
       db = nextDb;
       return nextDb;
     } catch (error) {

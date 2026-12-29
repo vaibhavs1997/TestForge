@@ -173,6 +173,8 @@ async function bootstrap(): Promise<void> {
   if (config.nodeEnv !== 'development' && process.env.RATE_LIMIT_ENABLED !== 'false') {
     app.use('/api', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 100 }));
     app.use('/api/auth/login', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 20, keyPrefix: 'login' }));
+    app.use('/api/auth/forgot-password', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 5, keyPrefix: 'recovery' }));
+    app.use('/api/auth/reset-password', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 10, keyPrefix: 'reset' }));
     app.use('/api/auth/register', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 10, keyPrefix: 'register' }));
   }
   

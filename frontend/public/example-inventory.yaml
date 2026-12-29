@@ -1,0 +1,23 @@
+openapi: 3.0.3
+info:
+  title: Example inventory API
+  version: 1.0.0
+  description: Practice contract. Configure an authorized test server before execution.
+paths:
+  /items:
+    get:
+      operationId: listItems
+      responses:
+        '200':
+          description: Inventory items
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: integer
+                    name:
+                      type: string

@@ -85,6 +85,7 @@ export class AuthService {
     const accessToken = jwt.sign(
       {
         sub: user.id,
+        accountSession: true,
         email: user.email,
         tenantId: user.tenantId,
         role: user.role,

@@ -1,5 +1,5 @@
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Button } from '../../../components/ui/Button';
 import { PasswordField } from './PasswordField';
 import { authApi } from '../../../services/authApi';
@@ -119,6 +119,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({
         </Button>
       </form>
 
+      <p className="mt-4 text-center text-sm"><Link to="/forgot-password" className="text-primary underline">Forgot password?</Link></p>
       {onSwitchToRegister ? (
         <p className={cn('mt-6 text-center text-sm text-text-secondary', footerClassName)}>
           No account?{' '}

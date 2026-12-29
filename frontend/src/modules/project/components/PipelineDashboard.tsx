@@ -185,16 +185,23 @@ export const PipelineDashboard: React.FC<PipelineDashboardProps> = ({ projectId 
     ],
   );
 
-  const nextStep = React.useMemo(() => steps.find((s) => !s.done) ?? steps[steps.length - 1], [steps]);
-  const completedCount = steps.filter((s) => s.done).length;
-  const progressPercent = Math.round((completedCount / steps.length) * 100);
+  const requiredSteps = steps.filter(step => step.key !== 'testdata' && step.key !== 'knowledge');
+  const optionalSteps = steps.filter(step => step.key === 'testdata' || step.key === 'knowledge');
+  const nextStep = requiredSteps.find(step => !step.done) ?? requiredSteps[requiredSteps.length - 1];
+  const completedCount = requiredSteps.filter(step => step.done).length;
+  const progressPercent = Math.round((completedCount / requiredSteps.length) * 100);
 
   return (
     <div className="w-full px-4 py-8 lg:px-8">
+      {!hasApis && <div className="mb-6 rounded-xl border border-border bg-surface p-4">
+        <h2 className="font-semibold text-text">Start with an API contract</h2>
+        <p className="mt-1 text-sm text-text-secondary">Import your contract or download an example to explore the workflow. Configure an authorized environment before running tests.</p>
+        <a href="/example-inventory.yaml" download className="mt-2 inline-block text-sm text-primary underline">Download example contract</a>
+      </div>}
       <div className="mb-4 flex items-center justify-between">
         <span className="text-sm font-medium text-text">Progress</span>
         <span className="text-sm text-text-secondary">
-          {completedCount} of {steps.length} · {progressPercent}%
+          {completedCount} of {requiredSteps.length} · {progressPercent}%
         </span>
       </div>
       <div className="mb-8 h-2 w-full overflow-hidden rounded-full bg-border">
@@ -205,7 +212,7 @@ export const PipelineDashboard: React.FC<PipelineDashboardProps> = ({ projectId 
       </div>
 
       <div className="space-y-3">
-        {steps.map((step, index) => {
+        {[...requiredSteps, ...optionalSteps].map((step, index) => {
           const Icon = step.icon;
           return (
             <Card
@@ -223,14 +230,14 @@ export const PipelineDashboard: React.FC<PipelineDashboardProps> = ({ projectId 
                   </div>
                   <div>
                     <div className="flex items-center gap-2">
-                      <span className="text-xs font-medium text-text-secondary">Step {index + 1}</span>
+                      <span className="text-xs font-medium text-text-secondary">{index < requiredSteps.length ? `Step ${index + 1}` : 'Optional'}</span>
                       <Icon className="h-4 w-4 text-text-secondary" />
                     </div>
                     <p className="font-semibold text-text">{step.label}</p>
                     <p className="text-sm text-text-secondary">{step.detail}</p>
                   </div>
                 </div>
-                <Button variant="outline" size="sm" onClick={() => navigate(step.path)}>
+                <Button variant={step.key === nextStep.key && !step.done ? "default" : "outline"} size="sm" onClick={() => navigate(step.path)}>
                   {step.actionLabel}
                 </Button>
               </CardContent>

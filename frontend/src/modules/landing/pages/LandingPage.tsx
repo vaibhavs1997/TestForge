@@ -125,20 +125,6 @@ export const LandingPage: React.FC = () => {
 
 
   useEffect(() => {
-
-    document.documentElement.classList.add('dark');
-
-    return () => {
-
-      // Leave theme as user preference when navigating to app
-
-    };
-
-  }, []);
-
-
-
-  useEffect(() => {
     if (user && authMode) {
       setAuthMode(null);
     }

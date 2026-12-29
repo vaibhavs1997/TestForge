@@ -315,23 +315,33 @@ HTTP Request -> Route -> Controller -> Use Case -> Repository -> Storage
 
 ## Deployment Workflow
 
-Qualyntra follows a dev -> prod branching model with versioned releases.
+Qualyntra uses `master` for staging integration and `main` for production
+promotion. A branch merge does not by itself verify that an environment has
+deployed successfully.
 
-| Branch | Purpose | Access |
-|--------|---------|--------|
-| `master` | Development and active integration | PRs merge here, auto-tested |
-| `main` | Production releases | Manual promotion only with tags |
+| Branch | Purpose | Promotion path |
+|--------|---------|----------------|
+| `master` | Staging integration | Feature and fix PRs run CI here |
+| `main` | Production release | Release PRs must originate from this repository's `master` |
 
-### Release Process
+### Release process
 
-1. Create a feature branch and submit a PR to `master`
-2. PR is tested automatically
-3. PR is merged to `master` after approval
-4. When ready to release, go to GitHub Actions -> Release to Production
-5. Enter a version like `v1.0.0`
-6. The workflow creates a tag and promotes code to `main`
-7. Production deployment is triggered from `main`
+1. Open a PR to `master` and review its CI results before merging.
+2. Verify the staging environment and its deployment evidence.
+3. Open a PR from `master` to `main`. Review the release diff and all CI checks.
+4. Merge the approved release PR, then create an appropriate version tag on
+   the production commit to run the release packaging workflow.
+5. Verify the production deployment through the configured hosting system.
+   The release workflow packages artifacts and creates a GitHub Release; it
+   does not itself deploy the application.
 
+See the [staging deployment guide](docs/single-node-staging-deployment.md) for
+runtime configuration and verification.
+### Vercel frontend previews
+
+See [Vercel previews](docs/VERCEL_PREVIEWS.md) for the API URL, CORS and
+persistent backend requirements. A preview without a configured API displays
+a setup notice.
 
 ## Website launch readiness
 

@@ -2,18 +2,22 @@ name: Protect Main Branch
 
 on:
   pull_request:
-    branches:
-      - main
+    branches: [main]
+
+permissions: {}
 
 jobs:
-  block:
+  release-source:
+    name: Release source policy
     runs-on: ubuntu-latest
     steps:
-      - name: Reject PR to main
+      - name: Verify promotion source
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
-          echo "❌ Direct PRs to main are not allowed!"
-          echo "🔄 Workflow:"
-          echo "1. Create a PR against master (dev)"
-          echo "2. After merge, run the 'Release to Production' workflow"
-          echo "3. This will create a tag and push to main (prod)"
-          exit 1
+          if [ "$HEAD_REF" != "master" ] || [ "$HEAD_REPOSITORY" != "$GITHUB_REPOSITORY" ]; then
+            echo "Production promotions must come from this repository's master branch."
+            exit 1
+          fi
+          echo "Production promotion source verified."

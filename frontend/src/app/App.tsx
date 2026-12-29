@@ -82,6 +82,11 @@ export const App: React.FC = () => {
       <UserScopedQueryCache />
       <BrowserRouter>
         <RouteMetadata />
+        {import.meta.env.VITE_PREVIEW_BACKEND_MISSING === 'true' && (
+          <div role="status" className="border-b border-yellow-200 bg-yellow-50 px-4 py-2 text-center text-sm text-yellow-800 dark:border-yellow-800 dark:bg-yellow-950 dark:text-yellow-200">
+            Preview mode. Connect the Qualyntra API to sign in, save projects and run tests.
+          </div>
+        )}
         <AuthBootstrap>
           <AppRoutes />
         </AuthBootstrap>

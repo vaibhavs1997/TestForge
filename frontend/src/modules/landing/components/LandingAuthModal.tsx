@@ -29,16 +29,30 @@ export const LandingAuthModal: React.FC<LandingAuthModalProps> = ({
   const location = useLocation();
   const from = (location.state as { from?: string } | null)?.from ?? redirectTo ?? '/projects';
 
+  const dialogRef = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
+    const previousFocus = document.activeElement as HTMLElement | null;
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    const focusable = () => Array.from(dialogRef.current?.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]',
+    ) ?? []).filter(element => element.getClientRects().length > 0);
+    focusable()[0]?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') { e.preventDefault(); onClose(); }
+      if (e.key === 'Tab') {
+        const items = focusable(), first = items[0], last = items[items.length - 1];
+        if (!first) { e.preventDefault(); return; }
+        if (e.shiftKey && (document.activeElement === first || !dialogRef.current?.contains(document.activeElement))) {
+          e.preventDefault(); last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => {
       document.body.style.overflow = prev;
       window.removeEventListener('keydown', onKey);
+      previousFocus?.focus();
     };
   }, [onClose]);
 
@@ -51,6 +65,7 @@ export const LandingAuthModal: React.FC<LandingAuthModalProps> = ({
   return (
     <div
       className="fixed inset-0 z-[100] flex items-center justify-center bg-background/80 p-4 backdrop-blur-sm"
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="landing-auth-title"
@@ -63,7 +78,7 @@ export const LandingAuthModal: React.FC<LandingAuthModalProps> = ({
         <CardHeader className="shrink-0 border-b border-white/[0.06] pb-4">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <CardTitle id="landing-auth-title" className="text-xl text-white">
+              <CardTitle id="landing-auth-title" className="text-xl text-text">
                 {title}
               </CardTitle>
               <CardDescription className="mt-1 text-text-secondary">{subtitle}</CardDescription>
@@ -87,7 +102,7 @@ export const LandingAuthModal: React.FC<LandingAuthModalProps> = ({
           ) : !loginRequired ? (
             <div className="space-y-4 text-sm text-text-secondary">
               <p>
-                This environment runs in open development mode. Configure{' '}
+                This workspace is available without an account. For account-based access, configure{' '}
                 <code className="text-xs text-primary">MONGODB_URI</code> and{' '}
                 <code className="text-xs text-primary">TESTFORGE_JWT_SECRET</code> on the backend to
                 enable enterprise accounts.

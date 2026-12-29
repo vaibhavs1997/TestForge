@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import bcrypt from 'bcrypt';
+import { verificationRequired } from '../../application/auth/AccountSecurity.js';
 import { getMongoDb, getUsersCollectionName } from './mongoClient.js';
 import type { PublicUser, UserAuthenticationDocument, UserRole } from '../../domain/auth/types.js';
 import { normalizeEmail } from '../../domain/auth/normalizeEmail.js';
@@ -91,6 +92,7 @@ export class AuthRepository {
       password: passwordHash,
       createdDate: new Date(),
       isActive: true,
+      ...(verificationRequired() ? { emailVerified: false } : {}),
       tenantId,
     };
 

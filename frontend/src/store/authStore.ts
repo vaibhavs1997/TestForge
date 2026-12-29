@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { API_BASE_URL } from '../constants/api';
 import { getStoredJwt, setStoredJwt } from '../services/authSession';
 import { authApi, type AuthUser } from '../services/authApi';
 import { projectStore } from './projectStore';
@@ -78,6 +79,13 @@ export const authStore = create<AuthState>((set) => ({
   },
 
   logout: () => {
+    const token = getStoredJwt();
+    if (token) {
+      // Local cleanup must succeed even if the server is unavailable.
+      void fetch(API_BASE_URL.replace(/\/$/, '') + '/account/logout', {
+        method: 'POST', headers: { Authorization: 'Bearer ' + token }, keepalive: true,
+      }).catch(() => undefined);
+    }
     setStoredJwt(null);
     clearSensitiveBrowserState();
     if (typeof window !== 'undefined') window.dispatchEvent(new Event('testforge:clear-sensitive-state'));

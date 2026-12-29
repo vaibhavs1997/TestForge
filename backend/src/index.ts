@@ -59,6 +59,7 @@ import { createSuccessResponse } from './shared/ApiResponse.js';
 import { ForbiddenError } from './shared/errors.js';
 import { projectRoutes } from './interfaces/project/ProjectRoutes.js';
 import { createActivityStreamRoutes } from './interfaces/realtime/ActivityStreamRoutes.js';
+import { accountSecurityRoutes } from './interfaces/auth/AccountSecurityRoutes.js';
 import { createAuthRoutes } from './interfaces/auth/AuthRoutes.js';
 import { connectMongo, disconnectMongo, isMongoConnected } from './infrastructure/auth/mongoClient.js';
 import { logger } from './infrastructure/logging/Logger.js';
@@ -172,7 +173,13 @@ async function bootstrap(): Promise<void> {
   // own browser while a page loads several independent workspace resources.
   if (config.nodeEnv !== 'development' && process.env.RATE_LIMIT_ENABLED !== 'false') {
     app.use('/api', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 100 }));
+    app.use('/api/auth/verify-email', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 20, keyPrefix: 'verify-email' }));
+    app.use('/api/auth/resend-verification', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 5, keyPrefix: 'resend-verification' }));
+    app.use('/api/auth/mfa', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 10, keyPrefix: 'mfa' }));
+    app.use('/api/account/mfa', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 20, keyPrefix: 'mfa-setup' }));
     app.use('/api/auth/login', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 20, keyPrefix: 'login' }));
+    app.use('/api/auth/forgot-password', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 5, keyPrefix: 'recovery' }));
+    app.use('/api/auth/reset-password', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 10, keyPrefix: 'reset' }));
     app.use('/api/auth/register', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 10, keyPrefix: 'register' }));
   }
   
@@ -192,6 +199,7 @@ async function bootstrap(): Promise<void> {
   app.use('/api', createAuthRoutes(container.authService));
 
   app.use('/api', authenticate);
+  app.use('/api', accountSecurityRoutes());
   setCapabilityLookup((project, auth) => container.projectTeams.capabilities(project, auth));
   setTeamLookup((project, auth) => container.projectTeams.role(project, auth));
   setProjectAccessLookup(async (projectId) => {

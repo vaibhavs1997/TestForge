@@ -77,6 +77,11 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({
         lastName: lastName.trim(),
         organizationName: organizationName.trim(),
       });
+      if ('verificationRequired' in result) {
+        setFormAlert({ type: 'success', message: 'Check your email to verify your account before signing in. Request another link from /verify-email if needed.' });
+        setPassword(''); setConfirmPassword('');
+        return;
+      }
       setSelectedProjectId(null);
       setSession(result.accessToken, result.user);
 
@@ -148,6 +153,9 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({
 
   return (
     <>
+      {formAlert?.type === 'success' && <p className="mb-3 text-sm">
+        <Link to="/verify-email" className="text-primary underline">Verify email or request another link</Link>
+      </p>}
       {formAlert ? (
         <AuthFormAlert
           type={formAlert.type}

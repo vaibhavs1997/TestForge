@@ -367,7 +367,7 @@ export const ProjectsHomePage: React.FC<ProjectsHomePageProps> = () => {
           <CardHeader>
             <CardTitle>New project checklist</CardTitle>
             <CardDescription>
-              After you create a project, use Get started inside the workspace.
+              Open a project and use Get started to import an API, run tests and review results.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3 text-sm text-text-secondary">
@@ -387,10 +387,7 @@ export const ProjectsHomePage: React.FC<ProjectsHomePageProps> = () => {
               <ListChecks className="h-4 w-4 shrink-0 text-primary" />
               <span>Run tests and review report</span>
             </div>
-            <Button className="w-full mt-2" size="lg" onClick={() => setCreateModalOpen(true)}>
-              <Plus className="mr-2 h-4 w-4" />
-              Create project
-            </Button>
+
           </CardContent>
         </Card>
       </div>

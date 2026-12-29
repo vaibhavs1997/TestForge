@@ -12,6 +12,7 @@ export interface UserAuthenticationDocument {
   isActive: boolean;
   /** App-only: tenant scope for projects (not in Atlas schema; allowed as extra field). */
   tenantId?: string;
+  emailVerified?: boolean;
 }
 
 export interface PublicUser {

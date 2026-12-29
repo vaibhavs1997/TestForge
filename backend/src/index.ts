@@ -72,6 +72,9 @@ import { PostgresRateLimitStore } from './infrastructure/security/PostgresRateLi
 import { createRateLimiter } from './infrastructure/security/rateLimiter.js';
 import { parseTrustedProxies } from './infrastructure/security/trustedProxies.js';
 import { metrics } from './infrastructure/metrics/Metrics.js';
+import { incidentDiagnostics, parseDiagnosticWindow } from './infrastructure/diagnostics/IncidentDiagnostics.js';
+import { performance } from 'node:perf_hooks';
+import { ValidationError } from './shared/errors.js';
 import { registerWebhookModule } from './interfaces/webhook/WebhookModule.js';
 import { fieldDataRuleRoutes } from './interfaces/test-data/FieldDataRuleRoutes.js';
 import { PostgresConnection, RagDatabaseHealthService, runKnowledgeChunkMigration, runRagDatabaseMigrations } from './infrastructure/database/index.js';
@@ -200,9 +203,16 @@ async function bootstrap(): Promise<void> {
   
   // Metrics tracking middleware
   app.use((req, res, next) => {
-    const start = Date.now();
+    const start = performance.now();
+    let recorded = false;
+    res.on('close', () => {
+      if (!recorded) { recorded = true; incidentDiagnostics.record(null, performance.now() - start); }
+    });
     res.on('finish', () => {
-      const duration = (Date.now() - start) / 1000;
+      recorded = true;
+      const elapsedMs = performance.now() - start;
+      incidentDiagnostics.record(res.statusCode, elapsedMs);
+      const duration = elapsedMs / 1000;
       metrics.increment('requests_total', { method: req.method, route: typeof req.route?.path === 'string' ? req.route.path : 'unmatched', status: String(res.statusCode) });
       metrics.observe('request_duration_seconds', duration, {});
     });
@@ -213,6 +223,18 @@ async function bootstrap(): Promise<void> {
 
   app.use('/api', authenticate);
   app.use('/api', accountSecurityRoutes());
+  app.get('/api/admin/diagnostics', asyncHandler(async (req, res) => {
+    assertGlobalAccess(req.auth);
+    if (!config.auth.enabled && !['127.0.0.1', '::1'].includes((req.ip || '').replace(/^::ffff:/, ''))) {
+      throw new ForbiddenError('Diagnostics are restricted to the internal network.');
+    }
+    let window;
+    try { window = parseDiagnosticWindow(req.query.windowMinutes); }
+    catch { throw new ValidationError('Window must be 1, 5 or 15 minutes.'); }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(createSuccessResponse(incidentDiagnostics.snapshot(window)));
+  }));
+
   setCapabilityLookup((project, auth) => container.projectTeams.capabilities(project, auth));
   setTeamLookup((project, auth) => container.projectTeams.role(project, auth));
   setProjectAccessLookup(async (projectId) => {

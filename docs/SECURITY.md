@@ -86,3 +86,8 @@ The [Phase 11 restore rehearsal](PHASE11_DEPLOYMENT_VERIFICATION.md) copies
 sensitive volume data into a temporary directory. Run it on a protected
 filesystem. It leaves source backups intact and does not verify PostgreSQL
 or MongoDB restores.
+
+
+The Phase 12 diagnostics endpoint requires global administrative access.
+When authentication is disabled it accepts loopback requests only. Its
+bounded aggregates omit request paths, identities and payloads.

@@ -363,3 +363,9 @@ Phase 11 also includes isolated volume restore rehearsals, disposable
 PostgreSQL recovery drills, workspace benchmarks and topology evidence review.
 Multi-replica deployment remains blocked. See the linked guide for commands
 and verification limits.
+
+
+### Phase 12 operational diagnostics
+
+The admin diagnostics endpoint provides bounded, process-local HTTP incident
+signals. See [Phase 12](docs/PHASE12_OBSERVABILITY.md) for access and limitations.

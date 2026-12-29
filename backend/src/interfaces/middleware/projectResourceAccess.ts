@@ -27,17 +27,22 @@ export function createProjectResourceAuthorizer(c: ApplicationContainer) {
     scheduleId: repository(c.scheduleRepository), pipelineId: repository(c.pipelineRepository),
     promptId: repository(c.promptRepository),
     secretRef: id => c.secretStore.metadata(id),
-    testCaseVersionId: async id => ({ requirementId: c.testCaseVersionService.getVersion(id).content.requirementId }),
+    testCaseVersionId: async () => null,
   };
   const containers = new Set(['input', 'sourceReference', 'mapping', 'executionPlans', 'dependencies', 'assertions', 'assertionReferences', 'dataSources', 'configuration', 'executionPolicy', 'operationMappings', 'steps']);
   return async (req: Request): Promise<void> => {
     const projectId = req.params.projectId;
     if (!projectId || !req.route) return;
+    const scopedVersion: Resolver = async id => {
+      await c.testCaseVersionService.getVersion(projectId, id);
+      return { projectId };
+    };
     const routeResolvers: Record<string, Resolver> = { ...resolvers,
+      testCaseVersionId: scopedVersion,
       providerId: repository(req.originalUrl.includes('/providers') && !req.originalUrl.includes('/ai/') ? c.providerRepository : c.aiProviderRepository),
       profileId: repository(req.originalUrl.includes('/test-data/') ? c.populationProfileRepository : c.executionProfileRepository),
       ruleId: repository(req.originalUrl.includes('/field-data-rules') ? c.fieldDataRuleRepository : c.businessRuleRepository),
-      versionId: req.originalUrl.includes('/test-case-versions') ? resolvers.testCaseVersionId : repository(c.versionRepository),
+      versionId: req.originalUrl.includes('/test-case-versions') ? scopedVersion : repository(c.versionRepository),
     };
     const seen = new Set<string>();
     const check = async (key: string, value: unknown): Promise<void> => {

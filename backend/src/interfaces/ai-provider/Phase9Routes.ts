@@ -127,7 +127,7 @@ export function createPhase9Routes() {
         if (applied.update) await container.testDesignRepository.updateDraftIfUnchanged(
           designs.find(d => d.id === applied.design.id)!, applied.design.assertions);
         else await container.testDesignRepository.create(applied.design);
-        recordVersion(p, applied.design);
+        await recordVersion(p, applied.design);
         await mutate<TestProposal, void>(p, 'test-proposals', rows => ({
           rows: rows.map(r => r.id === proposal.id ? applied.proposal : r), result: undefined,
         }));
@@ -155,7 +155,7 @@ export function createPhase9Routes() {
       const design = designs.find(d => d.id === (proposal.designId || proposal.id));
       const matches = !!design && design.status === 'Draft' && JSON.stringify(design.assertions) === JSON.stringify(proposal.assertions);
       if (design && !matches && proposal.kind === 'create') throw new ConflictError('Design differs from the proposal. Review manually.');
-      if (matches) recordVersion(p, design!);
+      if (matches) await recordVersion(p, design!);
       return mutate<TestProposal, TestProposal>(p, 'test-proposals', rows => {
         const current = rows.find(r => r.id === proposal.id);
         if (current?.status !== 'applying' || current.claimedAt !== proposal.claimedAt) throw new ConflictError('Proposal changed.');

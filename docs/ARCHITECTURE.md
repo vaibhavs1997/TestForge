@@ -119,3 +119,7 @@ manager. Proposal application writes draft designs and records test case
 versions. The version store remains file-backed and requires shared durable
 storage for multi-host deployments. See [Phase 9](PHASE9_AI.md) for recovery
 and deployment limits.
+
+## Phase 10 shared test history
+
+An asynchronous history boundary can use PostgreSQL workspace snapshots per project. The legacy file-backed mode remains available until an explicit offline migration and activation. See [Phase 10](PHASE10_DURABILITY.md) for storage and rollback constraints.

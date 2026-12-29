@@ -340,3 +340,7 @@ See the [website launch checklist](docs/LAUNCH_CHECKLIST.md) for the 20-item rev
 ## Phase 9 AI workbench
 
 See [Phase 9 AI intelligence](docs/PHASE9_AI.md) for workflows, budgets and cloud identity configuration.
+
+## Phase 10 runtime durability
+
+See [Phase 10 shared runtime durability](docs/PHASE10_DURABILITY.md) for the first increment and offline upgrade instructions.

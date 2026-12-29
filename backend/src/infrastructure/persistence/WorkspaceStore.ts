@@ -34,6 +34,8 @@ export class WorkspaceStore {
   private enabled = false;
   constructor(private readonly db?: PostgresConnection) {}
 
+  isDatabaseBacked() { return this.enabled; }
+
   async initialize(): Promise<void> {
     if (!this.db) return;
     const result = await this.db.query('SELECT version FROM testforge.project_registry');

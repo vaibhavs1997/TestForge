@@ -73,6 +73,7 @@ import { createRateLimiter } from './infrastructure/security/rateLimiter.js';
 import { parseTrustedProxies } from './infrastructure/security/trustedProxies.js';
 import { metrics } from './infrastructure/metrics/Metrics.js';
 import { incidentDiagnostics, parseDiagnosticWindow } from './infrastructure/diagnostics/IncidentDiagnostics.js';
+import { OperationalMonitor, observabilityObjectives, readJobSignals, webhookDelivery } from './infrastructure/diagnostics/OperationalObservability.js';
 import { performance } from 'node:perf_hooks';
 import { ValidationError } from './shared/errors.js';
 import { registerWebhookModule } from './interfaces/webhook/WebhookModule.js';
@@ -223,6 +224,41 @@ async function bootstrap(): Promise<void> {
 
   app.use('/api', authenticate);
   app.use('/api', accountSecurityRoutes());
+  const checkOperationalDependencies = async () => {
+    const rag = await ragHealth.check();
+    const mongodb = { enabled: Boolean(config.mongodbUri), connected: !config.mongodbUri || isMongoConnected() };
+    const projects = { driver: config.persistenceDriver, connected: true };
+    if (container.projectDatabase) {
+      try { await checkProjectDatabase(container.projectDatabase); await checkAuditStorage(container.projectDatabase); }
+      catch { projects.connected = false; }
+    }
+    const ready = projects.connected && mongodb.connected && (!rag.enabled || (rag.connected && rag.pgvectorEnabled));
+    return { ready, mongodb, projects, rag };
+  };
+  const operationalMonitor = new OperationalMonitor(observabilityObjectives(process.env), async () => {
+    const { mongodb, projects, rag } = await checkOperationalDependencies();
+    return {
+      projects: projects.connected ? 'healthy' : 'unhealthy',
+      mongodb: !mongodb.enabled ? 'disabled' : mongodb.connected ? 'healthy' : 'unhealthy',
+      rag: !rag.enabled ? 'disabled' : rag.connected && rag.pgvectorEnabled ? 'healthy' : 'unhealthy',
+    };
+  }, async () => {
+    const jobs = await readJobSignals(container.projectDatabase, process.env.TESTFORGE_WORKER_HEARTBEATS === 'true');
+    if (role === 'embedded' && jobs.state === 'available') jobs.recentWorkers = (jobs.recentWorkers ?? 0) + 1;
+    return jobs;
+  }, webhookDelivery(process.env), () => container.schedulerService.snapshot());
+
+  app.get('/api/admin/observability', asyncHandler(async (req, res) => {
+    assertGlobalAccess(req.auth);
+    if (!config.auth.enabled && !['127.0.0.1', '::1'].includes((req.ip || '').replace(/^::ffff:/, ''))) {
+      throw new ForbiddenError('Observability is restricted to the internal network.');
+    }
+    let window;
+    try { window = parseDiagnosticWindow(req.query.windowMinutes); }
+    catch { throw new ValidationError('Window must be 1, 5 or 15 minutes.'); }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(createSuccessResponse({ ...operationalMonitor.snapshot(), http: incidentDiagnostics.snapshot(window) }));
+  }));
   app.get('/api/admin/diagnostics', asyncHandler(async (req, res) => {
     assertGlobalAccess(req.auth);
     if (!config.auth.enabled && !['127.0.0.1', '::1'].includes((req.ip || '').replace(/^::ffff:/, ''))) {
@@ -309,14 +345,7 @@ async function bootstrap(): Promise<void> {
   });
 
   const readinessHandler = async (_req: express.Request, res: express.Response) => {
-    const rag = await ragHealth.check();
-    const mongodb = { enabled: Boolean(config.mongodbUri), connected: !config.mongodbUri || isMongoConnected() };
-    const projects = { driver: config.persistenceDriver, connected: true };
-    if (container.projectDatabase) {
-      try { await checkProjectDatabase(container.projectDatabase); await checkAuditStorage(container.projectDatabase); }
-      catch { projects.connected = false; }
-    }
-    const ready = projects.connected && mongodb.connected && (!rag.enabled || (rag.connected && rag.pgvectorEnabled));
+    const { ready, mongodb, projects, rag } = await checkOperationalDependencies();
     res.status(ready ? 200 : 503).json({
       status: ready ? 'ready' : 'not_ready',
       uptime: Math.round((Date.now() - serverStartTime) / 1000),
@@ -428,6 +457,7 @@ async function bootstrap(): Promise<void> {
   app.use(errorHandler);
 
   await container.aiProviderRepository.migrateSecrets();
+  operationalMonitor.start();
   container.schedulerService.start();
   if (role === 'embedded') container.durableJobWorker.start();
   const server = app.listen({ port, host: process.env.TESTFORGE_BIND_HOST || undefined }, () => {
@@ -452,9 +482,11 @@ async function bootstrap(): Promise<void> {
     logger.warn(`Received ${signal}. Shutting down gracefully...`);
 
     container.activityStreamHub.stop();
+    const monitorDrained = operationalMonitor.stop();
     const schedulerDrained = container.schedulerService.stop();
     const drained = container.durableJobWorker.stop();
     server.close(async () => {
+      await monitorDrained;
       await schedulerDrained;
       await drained;
       await disconnectMongo();

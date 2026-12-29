@@ -12,12 +12,28 @@ export class SchedulerService {
   private intervalId: NodeJS.Timeout | null = null;
   private readonly ownerId = randomUUID();
   private evaluation: Promise<ScheduleEntity[]> | null = null;
+  private lastEvaluationAtMs: number | null = null;
+  private lastEvaluationStatus: 'success' | 'failed' | null = null;
+  private evaluationFailures = 0;
+  snapshot() {
+    return { scope: 'process' as const, lastEvaluationAtMs: this.lastEvaluationAtMs,
+      lastEvaluationStatus: this.lastEvaluationStatus, evaluationFailures: this.evaluationFailures };
+  }
   constructor(private readonly schedules: ScheduleRepository, private readonly jobs: DurableJobRepository,
     private readonly leases: DistributedLeaseRepository, private readonly events: EventPublisher) {}
 
   evaluate(): Promise<ScheduleEntity[]> {
     if (this.evaluation) return this.evaluation;
-    const pending = this.evaluateOwned();
+    const pending = this.evaluateOwned().then(result => {
+      this.lastEvaluationAtMs = Date.now();
+      this.lastEvaluationStatus = 'success';
+      return result;
+    }, error => {
+      this.lastEvaluationAtMs = Date.now();
+      this.lastEvaluationStatus = 'failed';
+      this.evaluationFailures++;
+      throw error;
+    });
     this.evaluation = pending;
     void pending.finally(() => { if (this.evaluation === pending) this.evaluation = null; }).catch(() => undefined);
     return pending;

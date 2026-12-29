@@ -1,3 +1,5 @@
+import { checkSharedSecrets } from './infrastructure/security/PostgresSecretStore.js';
+import { checkSharedExecutionHistory } from './infrastructure/execution/ExecutionHistoryMigration.js';
 import { checkSharedTestHistory } from './infrastructure/test-case-history/TestCaseHistoryMigration.js';
 import { createPhase9Routes } from './interfaces/ai-provider/Phase9Routes.js';
 import { workerHeartbeatSummary } from './infrastructure/metrics/WorkerHeartbeats.js';
@@ -95,6 +97,8 @@ async function bootstrap(): Promise<void> {
   }
 
   await checkSharedTestHistory(container.projectDatabase);
+  await checkSharedSecrets(container.projectDatabase);
+  await checkSharedExecutionHistory(container.projectDatabase);
   if (container.projectDatabase) {
     await checkProjectDatabase(container.projectDatabase, true);
     await container.workspaceStore.initialize();

@@ -72,10 +72,11 @@ router.post('/projects/:projectId/field-data-rules/secure-static', asyncHandler(
   if (typeof value !== 'string' || !value) { res.status(400).json({ success: false, message: 'A non-empty sensitive value is required' }); return; }
   const input = ruleInput.input || {};
   const secretRef = `field-${req.params.projectId}-${input.operationId || 'manual'}-${input.location || 'BODY'}-${input.path || 'value'}`.replace(/[^a-zA-Z0-9_-]/g, '_');
-  const metadata = await container.secretStore.metadata(secretRef);
-  if (metadata) await container.secretStore.update(secretRef, value); else await container.secretStore.set({ id: secretRef, projectId: req.params.projectId, value, classification: 'TEST_DATA' });
   const existing = ruleId ? await container.fieldDataRuleRepository.findById(ruleId) : null;
   if (ruleId && (!existing || existing.projectId !== req.params.projectId)) { res.status(404).json({ success: false, message: 'Rule not found' }); return; }
+  const metadata = await container.secretStore.metadata(secretRef);
+  if (metadata && metadata.projectId !== req.params.projectId) { res.status(404).json({ success: false, message: 'Secret not found' }); return; }
+  if (metadata) await container.secretStore.update(secretRef, value); else await container.secretStore.set({ id: secretRef, projectId: req.params.projectId, value, classification: 'TEST_DATA' });
   const payload = { ...ruleInput, projectId: req.params.projectId, valueStrategy: 'SECRET', sourceReference: { type: 'secret', secretRef }, status: 'ACCEPTED' } as any;
   const rule = ruleId ? await container.manageFieldDataRules.update(ruleId, payload) : await container.manageFieldDataRules.create(payload);
   res.status(ruleId ? 200 : 201).json(createSuccessResponse({ ...rule, sourceReference: { type: 'secret', secretRef, masked: true } }));

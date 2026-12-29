@@ -22,7 +22,7 @@ export class TestCaseHistoryService {
       const result = action(service);
       if (write) await this.repository.save(projectId, service.exportProject(projectId));
       return result;
-    }, write);
+    }, write, projectId);
   }
   ingest(projectId: string, candidates: TestCaseVersionContent[]) {
     return this.run(projectId, true, s => s.ingest(projectId, candidates));

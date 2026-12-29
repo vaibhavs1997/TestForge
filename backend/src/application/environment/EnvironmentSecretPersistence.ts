@@ -22,6 +22,7 @@ async function persistValue(
   if (typeof value === 'string' && sensitive && value.length > 0) {
     const id = secretId(projectId, environmentId, path);
     const existing = await secrets.metadata(id);
+    if (existing && existing.projectId !== projectId) throw new Error('Secret ownership mismatch');
     if (existing) await secrets.update(id, value);
     else await secrets.set({ id, projectId, value, classification: 'CREDENTIAL' });
     return { secretRef: id } satisfies SecretReference;

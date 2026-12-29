@@ -123,3 +123,11 @@ and deployment limits.
 ## Phase 10 shared test history
 
 An asynchronous history boundary can use PostgreSQL workspace snapshots per project. The legacy file-backed mode remains available until an explicit offline migration and activation. See [Phase 10](PHASE10_DURABILITY.md) for storage and rollback constraints.
+
+
+### Shared runtime durability
+
+Phase 10 adds opt-in PostgreSQL secret storage, execution evidence and
+project-scoped test history locks. Audit events use the existing PostgreSQL
+adapter. The legacy workspace writer lock remains for collection replacement.
+See [Phase 10 durability](PHASE10_DURABILITY.md) for migration and topology limits.

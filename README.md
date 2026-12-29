@@ -344,3 +344,10 @@ See [Phase 9 AI intelligence](docs/PHASE9_AI.md) for workflows, budgets and clou
 ## Phase 10 runtime durability
 
 See [Phase 10 shared runtime durability](docs/PHASE10_DURABILITY.md) for the first increment and offline upgrade instructions.
+
+
+### Shared runtime durability
+
+For opt-in PostgreSQL secret storage, execution history and key rotation,
+see [Phase 10 durability](docs/PHASE10_DURABILITY.md). Multi-replica deployment
+remains disabled pending deployment-specific verification.

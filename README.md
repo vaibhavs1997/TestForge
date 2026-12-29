@@ -351,3 +351,10 @@ See [Phase 10 shared runtime durability](docs/PHASE10_DURABILITY.md) for the fir
 For opt-in PostgreSQL secret storage, execution history and key rotation,
 see [Phase 10 durability](docs/PHASE10_DURABILITY.md). Multi-replica deployment
 remains disabled pending deployment-specific verification.
+
+
+### Phase 11 deployment verification
+
+Run `npm run deployment:preflight --workspace backend -- --single` to check
+the configured shared-storage profile. See
+[Phase 11](docs/PHASE11_DEPLOYMENT_VERIFICATION.md) for scope and limitations.

@@ -131,3 +131,10 @@ Phase 10 adds opt-in PostgreSQL secret storage, execution evidence and
 project-scoped test history locks. Audit events use the existing PostgreSQL
 adapter. The legacy workspace writer lock remains for collection replacement.
 See [Phase 10 durability](PHASE10_DURABILITY.md) for migration and topology limits.
+
+
+### Deployment verification
+
+The Phase 11 preflight is a separate read-only CLI. It checks the configured
+runtime role, PostgreSQL schemas and volume binding. It never enables
+distributed operation. See [Phase 11](PHASE11_DEPLOYMENT_VERIFICATION.md).

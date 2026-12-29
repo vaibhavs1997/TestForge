@@ -42,12 +42,12 @@ export function EntityDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
+      className="app-modal-backdrop fixed inset-0 z-50 flex items-center justify-center"
       onClick={onClose}
       role="presentation"
     >
       <Card
-        className={`mx-4 w-full ${sizeClasses[size]} ${scrollable ? 'max-h-[90vh] overflow-y-auto scrollbar-none' : ''}`}
+        className={`app-modal-panel mx-4 w-full ${sizeClasses[size]} ${scrollable ? 'max-h-[90vh] overflow-y-auto scrollbar-none' : ''}`}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"

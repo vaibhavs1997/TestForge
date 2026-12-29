@@ -45,7 +45,7 @@ export const TestDataWorkspace: React.FC<TestDataWorkspaceProps> = ({ projectId 
   return (
     <div className='flex-1 overflow-y-auto'>
       <TestDataRenderBoundary>
-        <TestDataLibraryPage projectId={projectId} />
+        <TestDataLibraryPage key={projectId} projectId={projectId} />
       </TestDataRenderBoundary>
     </div>
   );

@@ -1,4 +1,5 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
 import { projectStore } from '../../../store/projectStore';
@@ -22,7 +23,6 @@ import {
   Globe,
   Database,
   ClipboardList,
-  Play,
   BookOpen,
   Activity,
   Layers3,
@@ -30,29 +30,34 @@ import {
   X,
   Trash2,
   RotateCcw,
-  MoreHorizontal,
   Settings2,
   Clock3,
   FileJson,
-  FileText,
   CheckCircle2,
   ArrowRight,
   Copy,
-  ExternalLink,
 } from 'lucide-react';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../../components/ui/Card';
 import { Badge } from '../../../components/ui/Badge';
+import { ProjectContextMissing } from '../../../components/shared/ProjectContextMissing';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import { JsonViewer } from '../../../components/shared/JsonViewer';
 import { ConfirmDialog } from '../../../components/shared/ConfirmDialog';
 import { EntityDialog } from '../../../components/dialogs/EntityDialog';
 import { datasetService } from '../../test-data/services/datasetService';
+import { columnService } from '../../test-data/services/columnService';
 import { rowService } from '../../test-data/services/rowService';
+import { knowledgeService } from '../../knowledge/services';
 import type { DatasetDto } from '../../../types/moduleContracts';
 import { apiService } from '../../api/services/apiService';
 import { apiAxios } from '../../../services/apiAxios';
+import { getApiErrorMessage } from '../../../services/apiHelpers';
 import { queryKeys } from '../../../constants';
+import { clearLegacyApiWorkspaceState } from '../../../utils/sensitiveBrowserState';
+import { getScopedStorageKey } from '../../../services/authSession';
+import { runSandboxedScript, SCRIPT_SANDBOX_VERSION, type ScriptMutation } from '../utils/scriptSandbox';
+import { EndpointActionMenu } from '../components/EndpointActionMenu';
 
 type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS';
 type BodyMode = 'none' | 'form-data' | 'x-www-form-urlencoded' | 'raw' | 'binary' | 'graphql';
@@ -61,18 +66,8 @@ type AuthType = 'none' | 'bearer' | 'basic' | 'apiKey' | 'oauth2';
 type ResponseTab = 'response' | 'headers' | 'cookies' | 'timeline';
 type ResponseBodyView = 'pretty' | 'raw' | 'preview';
 type BottomTab = 'related' | 'tests' | 'environments' | 'mock' | 'documentation' | 'activity';
-type ImportedKind = 'api' | 'env' | 'unknown';
 type SelectionKind = 'api-endpoint' | 'manual' | 'saved' | null;
 export type CanonicalOverrideLocation = 'BODY' | 'QUERY' | 'PATH' | 'HEADER' | 'COOKIE' | 'GRAPHQL_VARIABLE';
-
-function previewSourceLabel(strategy?: string, scope?: string): string {
-  if (scope === 'PROJECT') return 'Project fallback';
-  return ({ MANUAL_OVERRIDE: 'Temporary change for this request', TEST_CASE_OVERRIDE: 'Saved TestCase rule', FIXED: 'Saved operation rule', MANUAL: 'Saved operation rule', GENERATE: 'Generated for this run', REUSE: 'Reused from an earlier value', LINKED_RESPONSE: 'Value from an earlier response', DATASET: 'Dataset value', ENVIRONMENT: 'Environment value', SECRET: 'Secure value', CONTRACT_DEFAULT: 'Contract example or default' } as Record<string, string>)[strategy || ''] || 'Needs configuration';
-}
-
-function previewScopeLabel(scope?: string): string {
-  return ({ EACH_REQUEST: 'Changes for every request', EACH_EXECUTION: 'Stays the same for this execution', SUITE_RUN: 'Stays the same for this suite run', TEST_CASE: 'Saved with this test case', ENVIRONMENT: 'Environment value', PROJECT: 'Project fallback', UNTIL_CHANGED: 'Stays until changed' } as Record<string, string>)[scope || ''] || 'Request value';
-}
 
 interface CanonicalTemporaryOverride {
   operationId: string;
@@ -140,6 +135,88 @@ interface RequestDraft {
   testScript: string;
   settings: RequestSettings;
 }
+
+interface TemplateVariableEditorProps {
+  value: string;
+  onChange: (value: string) => void;
+  variables: Record<string, string>;
+  environmentName?: string;
+  onSaveVariable: (name: string, value: string) => Promise<void>;
+}
+
+const TemplateVariableEditor: React.FC<TemplateVariableEditorProps> = ({ value, onChange, variables, environmentName, onSaveVariable }) => {
+  const [openVariable, setOpenVariable] = React.useState<string | null>(null);
+  const [variableValue, setVariableValue] = React.useState('');
+  const [popoverPosition, setPopoverPosition] = React.useState({ left: 0, top: 0 });
+  const [scrollOffset, setScrollOffset] = React.useState({ left: 0, top: 0 });
+  const closeTimerRef = React.useRef<number | null>(null);
+
+  React.useEffect(() => () => {
+    if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
+  }, []);
+
+  const cancelClose = () => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+  const scheduleClose = () => {
+    cancelClose();
+    closeTimerRef.current = window.setTimeout(() => setOpenVariable(null), 160);
+  };
+  const openEditor = (name: string, target: HTMLElement) => {
+    cancelClose();
+    const rect = target.getBoundingClientRect();
+    setPopoverPosition({ left: rect.left, top: rect.bottom + 8 });
+    setOpenVariable(name);
+    setVariableValue(String(variables[name] ?? ''));
+  };
+  const save = async () => {
+    if (!openVariable) return;
+    await onSaveVariable(openVariable, variableValue);
+    setOpenVariable(null);
+  };
+  const segments = value.split(/(\{\{[^}]+\}\})/g);
+
+  return (
+    <div className='relative min-h-[18rem] overflow-hidden rounded-2xl border border-border bg-background/80 focus-within:border-primary/50'>
+      <div className='pointer-events-none absolute inset-0 z-20 overflow-hidden p-3 font-mono text-sm leading-6 text-text'>
+        <pre className='m-0 whitespace-pre-wrap break-words font-inherit leading-inherit' style={{ transform: `translate(${-scrollOffset.left}px, ${-scrollOffset.top}px)` }}>
+          {segments.map((segment, index) => {
+        const match = /^\{\{([^}]+)\}\}$/.exec(segment);
+        if (!match) return <React.Fragment key={`${index}-${segment}`}>{segment}</React.Fragment>;
+        const name = match[1].trim();
+        return (
+          <span key={`${index}-${segment}`} className='pointer-events-auto inline-block' onMouseEnter={(event) => openEditor(name, event.currentTarget)} onMouseLeave={scheduleClose}>
+            <button type='button' onClick={(event) => openEditor(name, event.currentTarget)} className='rounded border border-dashed border-primary/40 bg-primary/10 px-0.5 text-primary hover:bg-primary/20' aria-label={`Edit variable ${name}`}>
+              {segment}
+            </button>
+          </span>
+        );
+          })}
+        </pre>
+      </div>
+      <textarea
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        onScroll={(event) => setScrollOffset({ left: event.currentTarget.scrollLeft, top: event.currentTarget.scrollTop })}
+        className='relative z-10 block min-h-[18rem] w-full resize-y bg-transparent p-3 font-mono text-sm leading-6 text-transparent caret-text outline-none selection:bg-primary/30'
+        aria-label='Raw request body'
+        spellCheck={false}
+      />
+      {openVariable && typeof document !== 'undefined' && createPortal(
+        <div className='fixed z-[100] w-[min(30rem,calc(100vw-3rem))] rounded-xl border border-border bg-surface p-3 font-sans shadow-2xl' style={{ left: popoverPosition.left, top: popoverPosition.top }} onMouseEnter={cancelClose} onMouseLeave={scheduleClose}>
+          <div className='flex items-center justify-between gap-3 text-xs'><strong className='text-text'>{`{{${openVariable}}}`}</strong><span className='truncate text-text-secondary'>{environmentName || 'No environment selected'}</span></div>
+          <label className='mt-2 block text-xs text-text-secondary'>Value</label>
+          <input aria-label={`Value for ${openVariable}`} value={variableValue} onChange={(event) => setVariableValue(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void save(); } }} className='mt-1 h-10 w-full rounded-lg border border-border bg-background px-3 text-sm text-text outline-none' placeholder={environmentName ? 'Enter variable value' : 'Select an environment first'} disabled={!environmentName} />
+          <div className='mt-2 flex items-center justify-between gap-3'><p className='text-[11px] text-text-secondary'>Save once to update all requests using this environment.</p><Button type='button' size='sm' disabled={!environmentName} onClick={() => void save()}>Save</Button></div>
+        </div>,
+        document.body,
+      )}
+    </div>
+  );
+};
 
 type RuntimeDataStrategy = 'none' | 'unique-email' | 'uuid' | 'timestamp' | 'random-number' | 'dataset' | 'environment' | 'response';
 
@@ -276,11 +353,12 @@ function comparableApiPath(value: string | undefined): string {
   const raw = String(value || '').trim();
   if (!raw) return '';
   try {
-    return new URL(raw, 'http://testforge.local').pathname
-      .split('/')
-      .filter((segment) => !/^\{\{[^}]+\}\}$/.test(segment))
-      .join('/')
-      .replace(/\/$/, '') || '/';
+    // URL normalizes template braces to percent-encoded text. Decode before
+    // removing a base-url variable so selectors show `/auth/login`, not
+    // `/%7B%7Bident_base_url%7D%7D/auth/login`.
+    const pathname = decodeURIComponent(new URL(raw, 'http://testforge.local').pathname);
+    const segments = pathname.split('/').filter((segment) => !/^\{\{[^}]+\}\}$/.test(segment));
+    return `/${segments.filter(Boolean).join('/')}`.replace(/\/$/, '') || '/';
   } catch {
     return raw.split('?')[0].replace(/\/$/, '') || '/';
   }
@@ -343,22 +421,60 @@ const BOTTOM_TABS: Array<{ value: BottomTab; label: string; icon: React.Componen
   { value: 'activity', label: 'Activity', icon: Activity },
 ];
 
-const STORAGE_SCOPE_PREFIX = 'testforge:api-workspace';
-
 function makeId(prefix = 'id'): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-function getScope(projectId?: string): string {
-  return projectId?.trim() ? `project:${projectId.trim()}` : 'project:global';
-}
-
-function storageKey(projectId: string | undefined, suffix: string): string {
-  return `${STORAGE_SCOPE_PREFIX}:${suffix}:${getScope(projectId)}`;
-}
-
 export function isHydratedForProject(hydratedProjectId: string | null, projectId: string): boolean {
   return hydratedProjectId === projectId;
+}
+
+interface ApiWorkspaceSessionSnapshot {
+  selection: SelectionState | null;
+  draft: PersistedRequestDraft;
+  draftCache: Record<string, PersistedRequestDraft>;
+  response: ResponseState;
+  responseCache: Record<string, ResponseState>;
+  manualRequests: ManualRequestRecord[];
+  savedRequests: SavedRequestRecord[];
+  history: HistoryRecord[];
+  activeEnvironmentId: string;
+  responseTab: ResponseTab;
+  responseBodyView: ResponseBodyView;
+  bottomTab: BottomTab;
+  requestTab: 'params' | 'headers' | 'authorization' | 'body' | 'scripts' | 'tests' | 'settings';
+  expandedCollections: Record<string, boolean>;
+  expandedFolders: Record<string, boolean>;
+  activeRequestLog: string;
+  useTestData: boolean;
+}
+
+function apiSelectionStorageKey(projectId: string): string {
+  return getScopedStorageKey(`testforge:api-selection:${projectId}`);
+}
+
+function apiWorkspaceSessionStorageKey(projectId: string): string {
+  return getScopedStorageKey(`testforge:api-workspace-session:${projectId}`);
+}
+
+function readApiWorkspaceSession(projectId: string): Partial<ApiWorkspaceSessionSnapshot> | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const parsed = JSON.parse(window.sessionStorage.getItem(apiWorkspaceSessionStorageKey(projectId)) || 'null');
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Partial<ApiWorkspaceSessionSnapshot> : null;
+  } catch {
+    return null;
+  }
+}
+
+function readPersistedApiSelection(projectId: string): SelectionState | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const parsed = JSON.parse(window.sessionStorage.getItem(apiSelectionStorageKey(projectId)) || 'null') as SelectionState | null;
+    return parsed?.kind === 'api-endpoint' && typeof parsed.endpointId === 'string' && typeof parsed.collectionId === 'string' ? parsed : null;
+  } catch {
+    return null;
+  }
 }
 
 function createIdRow(name = '', value = '', description = ''): KeyValueRow {
@@ -558,6 +674,17 @@ function normalizeBearerToken(value: string): string {
   return value.trim().replace(/^Bearer\s+/i, '').trim().replace(/^['"]|['"]$/g, '');
 }
 
+export function extractOAuthTokenResponse(body: string): { accessToken: string; expiresIn: number } | null {
+  const payload = parseJsonSafely(body);
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+  const tokenPayload = payload as Record<string, unknown>;
+  const nestedPayload = tokenPayload.data && typeof tokenPayload.data === 'object' && !Array.isArray(tokenPayload.data)
+    ? tokenPayload.data as Record<string, unknown>
+    : {};
+  const accessToken = normalizeBearerToken(String(tokenPayload.access_token || tokenPayload.accessToken || nestedPayload.access_token || nestedPayload.accessToken || ''));
+  return accessToken ? { accessToken, expiresIn: Number(tokenPayload.expires_in || nestedPayload.expires_in || 0) } : null;
+}
+
 function extractPathParams(url: string): string[] {
   const matches = [
     ...(url.match(/\{([^}]+)\}/g) ?? []),
@@ -602,6 +729,27 @@ export function resolveUrl(url: string, pathParams: Record<string, string>, quer
   const withEnv = replaceTemplateVariables(url, env);
   const withPath = applyPathParameters(withEnv, pathParams);
   return appendQueryString(withPath, queryParams);
+}
+
+/**
+ * Older Postman imports can contain both the discovered service origin and an
+ * unresolved `{{base_url}}` prefix. Keep the concrete service URL and remove
+ * only that duplicate prefix; ordinary request variables remain untouched.
+ */
+export function normalizeDuplicatedBaseUrlTemplate(url: string): string {
+  return url.replace(/^(https?:\/\/[^/?#]+)\/\{\{[^}]+\}\}(?=\/|$)/i, '$1');
+}
+
+/** Prefer Postman's original URL expression over its import-time executable
+ * URL. OpenAPI and older imports continue to use their canonical URL. */
+export function requestEditorUrl(operation: { requestUrl?: string | null; sourceOperation?: { raw?: unknown } | null }, fallback: string): string {
+  const raw = operation.sourceOperation?.raw;
+  const template = raw && typeof raw === 'object' && !Array.isArray(raw)
+    ? (raw as { requestUrlTemplate?: unknown }).requestUrlTemplate
+    : undefined;
+  return normalizeDuplicatedBaseUrlTemplate(
+    typeof template === 'string' && template.trim() ? template : operation.requestUrl || fallback,
+  );
 }
 
 export function rowsToRecord(rows: KeyValueRow[]): Record<string, string> {
@@ -754,6 +902,35 @@ function parseTokenExpiry(value: string): number {
   return Number.isNaN(parsed) ? 0 : parsed;
 }
 
+/** A freshly pasted token remains available only in the current editor
+ * session. The durable environment copy is still written through the secret
+ * store and is not read back into the browser. */
+export function withPendingEnvironmentToken(variables: Record<string, string>, pendingToken: string): Record<string, string> {
+  const value = pendingToken.trim();
+  return value ? { ...variables, accessToken: value, access_token: value } : variables;
+}
+
+export function isUsableOAuthToken(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const token = normalizeBearerToken(value).trim();
+  return Boolean(token)
+    && !/^\{\{[^}]+\}\}$/.test(token)
+    && !/^\[redacted\]$/i.test(token)
+    && !/^[•*]+$/.test(token);
+}
+
+export function getOAuthTokenState(
+  authType: AuthType,
+  hasResolvedToken: boolean,
+  hasConfiguredReference: boolean,
+  tokenExpiryMs: number,
+  now: number,
+): 'Not required' | 'Missing token' | 'Token reference configured' | 'Expired' | 'Active' {
+  if (authType === 'none') return 'Not required';
+  if (!hasResolvedToken) return hasConfiguredReference ? 'Token reference configured' : 'Missing token';
+  return tokenExpiryMs > 0 && now >= tokenExpiryMs ? 'Expired' : 'Active';
+}
+
 function sanitizeDraftForStorage(draft: RequestDraft): PersistedRequestDraft {
   return {
     ...cloneJson(draft),
@@ -773,57 +950,133 @@ function payloadFromDraft(draft: RequestDraft): Record<string, unknown> | null {
   return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null;
 }
 
-function createScriptHelpers(draft: RequestDraft) {
-  const logLines: string[] = [];
+function applyScriptMutations(draft: RequestDraft, mutations: ScriptMutation[]): void {
+  const setRow = (rows: KeyValueRow[], key: string, value: string) => {
+    const existing = rows.find((row) => row.key.trim().toLowerCase() === key.toLowerCase());
+    if (existing) existing.value = value;
+    else rows.push(createIdRow(key, value));
+  };
+  mutations.forEach((mutation) => {
+    if (mutation.type === 'setUrl') draft.url = mutation.value;
+    if (mutation.type === 'setHeader') {
+      const name = mutation.name.trim();
+      if (!name) return;
+      const existing = draft.headers.find((row) => row.name.trim().toLowerCase() === name.toLowerCase());
+      if (existing) existing.value = mutation.value;
+      else draft.headers.push(createHeaderRow(name, mutation.value));
+    }
+    if (mutation.type === 'setQueryParam' && mutation.name.trim()) setRow(draft.queryParams, mutation.name.trim(), mutation.value);
+    if (mutation.type === 'setPathParam' && mutation.name.trim()) setRow(draft.pathParams, mutation.name.trim(), mutation.value);
+    if (mutation.type === 'setBody') draft.rawBody = mutation.value;
+    if (mutation.type === 'setAuthType' && ['none', 'bearer', 'basic', 'api-key', 'oauth2'].includes(mutation.value)) draft.auth.type = mutation.value as AuthType;
+  });
+}
+
+export function savedEditorTemplate(sourceOperation: { raw?: unknown } | null | undefined): PersistedRequestDraft | null {
+  const raw = sourceOperation?.raw;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const template = (raw as { requestEditor?: unknown }).requestEditor;
+  if (!template || typeof template !== 'object' || Array.isArray(template)) return null;
+  return template as PersistedRequestDraft;
+}
+
+export function sourceOperationWithSavedEditor(sourceOperation: {
+  raw?: unknown;
+  parameters?: unknown;
+  requestBody?: unknown;
+  responses?: unknown;
+  security?: unknown;
+  servers?: unknown;
+  tags?: unknown;
+  requestContentTypes?: unknown;
+  responseContentTypes?: unknown;
+} | null | undefined, draft: PersistedRequestDraft): Record<string, unknown> {
+  const raw = sourceOperation?.raw;
+  const rawOperation = raw && typeof raw === 'object' && !Array.isArray(raw)
+    ? cloneJson(raw as Record<string, unknown>)
+    : {};
+  // API DTOs deliberately split the raw operation from resolved metadata.
+  // Reconstruct the original snapshot before adding the editor template, so
+  // saving request tabs cannot discard schemas, responses, or security data.
   return {
-    logLines,
-    helpers: {
-      setUrl(value: string) {
-        draft.url = String(value);
-      },
-      setHeader(name: string, value: string) {
-        const next = String(name).trim();
-        if (!next) return;
-        const current = draft.headers.find((row) => row.name.trim().toLowerCase() === next.toLowerCase());
-        if (current) current.value = String(value);
-        else draft.headers.push(createHeaderRow(next, String(value)));
-      },
-      setQueryParam(name: string, value: string) {
-        const next = String(name).trim();
-        if (!next) return;
-        const current = draft.queryParams.find((row) => row.key.trim().toLowerCase() === next.toLowerCase());
-        if (current) current.value = String(value);
-        else draft.queryParams.push(createIdRow(next, String(value)));
-      },
-      setPathParam(name: string, value: string) {
-        const next = String(name).trim();
-        if (!next) return;
-        const current = draft.pathParams.find((row) => row.key.trim().toLowerCase() === next.toLowerCase());
-        if (current) current.value = String(value);
-        else draft.pathParams.push(createIdRow(next, String(value)));
-      },
-      setBody(value: string) {
-        draft.rawBody = String(value);
-      },
-      setAuthType(value: AuthType) {
-        draft.auth.type = value;
-      },
-      log(...args: unknown[]) {
-        logLines.push(args.map((arg) => String(arg)).join(' '));
-      },
-    },
+    rawOperation,
+    parameters: sourceOperation?.parameters ?? [],
+    requestBody: sourceOperation?.requestBody ?? null,
+    responses: sourceOperation?.responses ?? null,
+    security: sourceOperation?.security ?? [],
+    servers: sourceOperation?.servers ?? [],
+    tags: sourceOperation?.tags ?? [],
+    requestContentTypes: sourceOperation?.requestContentTypes ?? [],
+    responseContentTypes: sourceOperation?.responseContentTypes ?? [],
+    requestEditor: draft,
   };
 }
 
-function runUserScript(script: string, context: Record<string, unknown>): { ok: boolean; error?: string } {
-  if (!script.trim()) return { ok: true };
-  try {
-    const fn = new Function('context', `with (context) { ${script} }`);
-    fn(context);
-    return { ok: true };
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : 'Script execution failed' };
+/** Restore the exact Postman body editor mode instead of guessing from a
+ * flattened sample payload after an API-workspace refresh. */
+export function applyPostmanBodyTemplate(draft: RequestDraft, source: unknown): boolean {
+  if (!source || typeof source !== 'object' || Array.isArray(source)) return false;
+  const body = (source as { requestBody?: unknown }).requestBody;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
+  const postmanBody = body as Record<string, unknown>;
+  const mode = String(postmanBody.mode || '').toLowerCase();
+  const rows = (key: 'urlencoded' | 'formdata') => Array.isArray(postmanBody[key])
+    ? postmanBody[key].flatMap((entry) => {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return [];
+      const row = entry as Record<string, unknown>;
+      const name = String(row.key || '').trim();
+      return name && row.disabled !== true ? [createIdRow(name, String(row.value || ''), String(row.description || ''))] : [];
+    })
+    : [];
+  if (mode === 'urlencoded') {
+    draft.bodyMode = 'x-www-form-urlencoded';
+    draft.urlEncodedRows = rows('urlencoded');
+    return true;
   }
+  if (mode === 'formdata') {
+    draft.bodyMode = 'form-data';
+    draft.formDataRows = rows('formdata');
+    return true;
+  }
+  if (mode === 'raw' && typeof postmanBody.raw === 'string') {
+    const language = String((postmanBody.options as { raw?: { language?: unknown } } | undefined)?.raw?.language || '').toLowerCase();
+    draft.bodyMode = 'raw';
+    draft.rawBody = postmanBody.raw;
+    draft.rawBodyType = language === 'xml' ? 'xml' : language === 'html' ? 'html' : language === 'javascript' ? 'javascript' : language === 'text' ? 'text' : 'json';
+    return true;
+  }
+  if (mode === 'graphql' && postmanBody.graphql && typeof postmanBody.graphql === 'object' && !Array.isArray(postmanBody.graphql)) {
+    const graphql = postmanBody.graphql as Record<string, unknown>;
+    draft.bodyMode = 'graphql';
+    draft.graphqlQuery = String(graphql.query || '');
+    draft.graphqlVariables = stringifyJson(graphql.variables ?? {});
+    return true;
+  }
+  return false;
+}
+
+export function flattenBodyFields(value: unknown, prefix = '', output: Array<{ path: string; type: string }> = []): Array<{ path: string; type: string }> {
+  if (Array.isArray(value)) {
+    const arrayPath = `${prefix}[]`;
+    if (value.length > 0 && typeof value[0] === 'object') flattenBodyFields(value[0], arrayPath, output);
+    else if (prefix) output.push({ path: arrayPath, type: 'array' });
+    return output;
+  }
+  if (value && typeof value === 'object') {
+    Object.entries(value as Record<string, unknown>).forEach(([key, child]) => {
+      const path = prefix ? `${prefix}.${key}` : key;
+      if (child && typeof child === 'object') flattenBodyFields(child, path, output);
+      else output.push({ path, type: child === null ? 'string' : typeof child });
+    });
+  }
+  return output;
+}
+
+function responsePaths(value: unknown, prefix = '$', output: string[] = []): string[] {
+  if (!value || typeof value !== 'object') return output;
+  if (Array.isArray(value)) { if (value.length) responsePaths(value[0], `${prefix}[0]`, output); return output; }
+  Object.entries(value as Record<string, unknown>).forEach(([key, child]) => { const path = `${prefix}.${key}`; output.push(path); responsePaths(child, path, output); });
+  return output;
 }
 
 function parseEnvFile(text: string): { entries: EnvLine[]; variables: Record<string, string> } {
@@ -862,7 +1115,11 @@ function parseEnvFile(text: string): { entries: EnvLine[]; variables: Record<str
 }
 
 function environmentDtoToArtifact(environment: EnvironmentDto): ImportedEnvironment {
-  const entries: EnvLine[] = Object.entries(environment.variables || {}).map(([key, value]) => ({
+  const variables = Object.fromEntries(Object.entries(environment.variables || {}).map(([key, value]) => [
+    key,
+    value && typeof value === 'object' ? '' : String(value ?? ''),
+  ]));
+  const entries: EnvLine[] = Object.entries(variables).map(([key, value]) => ({
     kind: 'pair',
     raw: `${key}=${value}`,
     key,
@@ -875,9 +1132,9 @@ function environmentDtoToArtifact(environment: EnvironmentDto): ImportedEnvironm
     sourceFormat: 'managed-environment',
     rawText: entries.map((entry) => entry.raw).join('\n'),
     lineCount: entries.length,
-    summary: `${Object.keys(environment.variables || {}).length} variables managed by Environment page`,
+    summary: `${Object.keys(variables).length} variables managed by Environment page`,
     entries,
-    variables: environment.variables || {},
+    variables,
   };
 }
 
@@ -951,24 +1208,6 @@ function parseStructuredText(text: string): unknown {
   } catch {
     return text;
   }
-}
-
-function deepMerge<T extends Record<string, unknown>>(base: T, addition: T): T {
-  const out = cloneJson(base);
-  Object.entries(addition).forEach(([key, value]) => {
-    if (value === undefined) return;
-    if (Array.isArray(value) || typeof value !== 'object' || value === null) {
-      (out as Record<string, unknown>)[key] = value;
-      return;
-    }
-    const existing = (out as Record<string, unknown>)[key];
-    if (existing && typeof existing === 'object' && !Array.isArray(existing)) {
-      (out as Record<string, unknown>)[key] = deepMerge(existing as Record<string, unknown>, value as Record<string, unknown>);
-      return;
-    }
-    (out as Record<string, unknown>)[key] = value;
-  });
-  return out;
 }
 
 function sampleFromSchema(schema: Record<string, unknown> | null | undefined, propertyName?: string): unknown {
@@ -1391,38 +1630,6 @@ function parseImportedFile(file: File): Promise<ImportedArtifact> {
   });
 }
 
-function persistedImportedArtifact(artifact: ImportedArtifact): unknown {
-  if (artifact.kind === 'api') {
-    return {
-      ...artifact,
-      endpoints: artifact.endpoints.map((endpoint) => ({
-        ...endpoint,
-        requestTemplate: sanitizeDraftForStorage(endpoint.requestTemplate),
-      })),
-    };
-  }
-  return artifact;
-}
-
-function hydrateImportedArtifact(artifact: ImportedArtifact): ImportedArtifact {
-  if (artifact.kind === 'api') {
-    return {
-      ...artifact,
-      endpoints: artifact.endpoints.map((endpoint) => ({
-        ...endpoint,
-        requestTemplate: {
-          ...createDraft(),
-          ...endpoint.requestTemplate,
-          binaryFile: null,
-          settings: { ...createDefaultSettings(), ...endpoint.requestTemplate.settings },
-          auth: { ...createDefaultAuth(), ...endpoint.requestTemplate.auth },
-        },
-      })),
-    };
-  }
-  return artifact;
-}
-
 function formatResponseBody(text: string): { body: string; isJson: boolean } {
   const trimmed = text.replace(/^\uFEFF/, '').trim();
   if (!trimmed) return { body: '', isJson: false };
@@ -1458,43 +1665,6 @@ function toReadableSize(bytes: number | null): string {
     unit += 1;
   }
   return `${size.toFixed(size >= 10 || unit === 0 ? 0 : 1)} ${units[unit]}`;
-}
-
-function buildBodyFromDraft(draft: RequestDraft): { body: BodyInit | null; headersToRemove: string[] } {
-  const headersToRemove: string[] = [];
-  if (draft.bodyMode === 'none') return { body: null, headersToRemove };
-  if (draft.bodyMode === 'form-data') {
-    const formData = new FormData();
-    draft.formDataRows.forEach((row) => {
-      if (row.enabled && row.key.trim()) formData.append(row.key.trim(), row.value);
-    });
-    headersToRemove.push('Content-Type');
-    return { body: formData, headersToRemove };
-  }
-  if (draft.bodyMode === 'x-www-form-urlencoded') {
-    const params = new URLSearchParams();
-    draft.urlEncodedRows.forEach((row) => {
-      if (row.enabled && row.key.trim()) params.append(row.key.trim(), row.value);
-    });
-    return { body: params.toString(), headersToRemove: [] };
-  }
-  if (draft.bodyMode === 'binary') {
-    if (!draft.binaryFile) return { body: null, headersToRemove };
-    headersToRemove.push('Content-Type');
-    return { body: draft.binaryFile, headersToRemove };
-  }
-  if (draft.bodyMode === 'graphql') {
-    const variables = draft.graphqlVariables.trim() ? (parseJsonSafely(draft.graphqlVariables.trim()) ?? {}) : {};
-    return {
-      body: JSON.stringify({ query: draft.graphqlQuery, variables }),
-      headersToRemove: [],
-    };
-  }
-  const selectedType = RAW_BODY_TYPES.find((item) => item.value === draft.rawBodyType);
-  return {
-    body: draft.rawBody,
-    headersToRemove: selectedType ? [] : [],
-  };
 }
 
 function getAuthHeadersAndQuery(auth: AuthDraft): { headers: Record<string, string>; query: Record<string, string> } {
@@ -1547,7 +1717,13 @@ function makeHistoryEntry(draft: RequestDraft, response: ResponseState): History
 export const ApiExecutionPage: React.FC = () => {
   const { projectId: routeProjectId } = useParams<{ projectId: string }>();
   const selectedProjectId = projectStore((state) => state.selectedProjectId);
-  const projectId = routeProjectId ?? selectedProjectId ?? '1';
+  const projectId = routeProjectId ?? selectedProjectId;
+
+  if (!projectId) return <ProjectContextMissing />;
+  return <ApiExecutionPageContent projectId={projectId} />;
+};
+
+const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId }) => {
   const queryClient = useQueryClient();
   const { services: sharedApiServices = [] } = useServices(projectId);
   const { operations: sharedApiOperations = [] } = useApiOperations(projectId, sharedApiServices.map((service) => service.id));
@@ -1556,31 +1732,23 @@ export const ApiExecutionPage: React.FC = () => {
     updateAsync: updateManagedEnvironment,
     removeAsync: removeManagedEnvironment,
   } = useEnvironments(projectId);
-  const importedKey = React.useMemo(() => storageKey(projectId, 'imports'), [projectId]);
-  const manualKey = React.useMemo(() => storageKey(projectId, 'manuals'), [projectId]);
-  const savedKey = React.useMemo(() => storageKey(projectId, 'saved'), [projectId]);
-  const envSelectionKey = React.useMemo(() => storageKey(projectId, 'environment'), [projectId]);
-  const selectionKey = React.useMemo(() => storageKey(projectId, 'selection'), [projectId]);
-  const responsesKey = React.useMemo(() => storageKey(projectId, 'responses'), [projectId]);
-  const draftsKey = React.useMemo(() => storageKey(projectId, 'drafts'), [projectId]);
-  const historyKey = React.useMemo(() => storageKey(projectId, 'history'), [projectId]);
-  const runtimeDataKeyStorage = React.useMemo(() => storageKey(projectId, 'runtime-data'), [projectId]);
-
   const [searchTerm, setSearchTerm] = React.useState('');
   const searchInputRef = React.useRef<HTMLInputElement>(null);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const binaryFileInputRef = React.useRef<HTMLInputElement>(null);
-  const requestWorkspaceRef = React.useRef<HTMLDivElement>(null);
-  const responsePanelRef = React.useRef<HTMLDivElement>(null);
   const saveConfirmationTimerRef = React.useRef<number | null>(null);
   const managedEnvironmentIdsRef = React.useRef<Set<string>>(new Set());
   const syncedApiArtifactIdsRef = React.useRef<Set<string>>(new Set());
   const apiSyncPromisesRef = React.useRef<Set<Promise<unknown>>>(new Set());
   const apiSyncDisabledRef = React.useRef(false);
-  const payloadSyncRef = React.useRef<Record<string, string>>({});
   const autoTokenEnvironmentIdRef = React.useRef<string | null>(null);
+  const savedPendingEnvironmentTokenRef = React.useRef('');
   const sharedEnvironmentSyncRef = React.useRef('');
   const syncedEnvironmentArtifactIdsRef = React.useRef<Set<string>>(new Set());
+  const environmentSyncPromisesRef = React.useRef<Set<Promise<unknown>>>(new Set());
+  const deletedEnvironmentNamesRef = React.useRef<Set<string>>(new Set());
+  const restoredApiSelectionProjectRef = React.useRef<string | null>(null);
+  const initializedEnvironmentSelectionRef = React.useRef(false);
 
   const [importedArtifacts, setImportedArtifacts] = React.useState<ImportedArtifact[]>([]);
   const [manualRequests, setManualRequests] = React.useState<ManualRequestRecord[]>([]);
@@ -1589,6 +1757,8 @@ export const ApiExecutionPage: React.FC = () => {
   const savedRequestsRef = React.useRef<SavedRequestRecord[]>(savedRequests);
   const [history, setHistory] = React.useState<HistoryRecord[]>([]);
   const [activeEnvironmentId, setActiveEnvironmentId] = React.useState('');
+  const [pendingEnvironmentToken, setPendingEnvironmentToken] = React.useState('');
+  const [tokenPopoverOpen, setTokenPopoverOpen] = React.useState(false);
   const [testDataDatasets, setTestDataDatasets] = React.useState<DatasetDto[]>([]);
 
   const [selection, setSelection] = React.useState<SelectionState | null>(null);
@@ -1602,11 +1772,16 @@ export const ApiExecutionPage: React.FC = () => {
   const [responseBodyView, setResponseBodyView] = React.useState<ResponseBodyView>('pretty');
   const [bottomTab, setBottomTab] = React.useState<BottomTab>('related');
   const [requestTab, setRequestTab] = React.useState<'params' | 'headers' | 'authorization' | 'body' | 'scripts' | 'tests' | 'settings'>('params');
+  const [authorizationExpanded, setAuthorizationExpanded] = React.useState(false);
   const [methodMenuOpen, setMethodMenuOpen] = React.useState(false);
   const [environmentMenuOpen, setEnvironmentMenuOpen] = React.useState(false);
+  const environmentMenuButtonRef = React.useRef<HTMLButtonElement>(null);
+  const environmentMenuRef = React.useRef<HTMLDivElement>(null);
+  const [environmentMenuPosition, setEnvironmentMenuPosition] = React.useState({ left: 0, top: 0, width: 0 });
   const [expandedCollections, setExpandedCollections] = React.useState<Record<string, boolean>>({});
   const [expandedFolders, setExpandedFolders] = React.useState<Record<string, boolean>>({});
   const [activeRequestLog, setActiveRequestLog] = React.useState<string>('Ready to send');
+  const [useTestData, setUseTestData] = React.useState(false);
   const [lastScriptOutput, setLastScriptOutput] = React.useState<string[]>([]);
   // Hydration is tied to the route project, not merely to whether this page
   // has hydrated at least once. Without this distinction, a project change
@@ -1615,7 +1790,6 @@ export const ApiExecutionPage: React.FC = () => {
   // into the newly selected project.
   const [hydratedProjectId, setHydratedProjectId] = React.useState<string | null>(null);
   const lastHydrated = isHydratedForProject(hydratedProjectId, projectId);
-  const [explorerHeight, setExplorerHeight] = React.useState<number | null>(null);
   const [tokenNow, setTokenNow] = React.useState(() => Date.now());
   const [saveConfirmation, setSaveConfirmation] = React.useState('');
   const [environmentManagerOpen, setEnvironmentManagerOpen] = React.useState(false);
@@ -1626,18 +1800,53 @@ export const ApiExecutionPage: React.FC = () => {
   const [apiDeleteConfirmOpen, setApiDeleteConfirmOpen] = React.useState(false);
   const [endpointDeleteTarget, setEndpointDeleteTarget] = React.useState<{ collection: ImportedApiCollection; endpoint: ImportedApiEndpoint } | null>(null);
   const [endpointDeleteBusy, setEndpointDeleteBusy] = React.useState(false);
+  const [endpointRenameTarget, setEndpointRenameTarget] = React.useState<{ collection: ImportedApiCollection; endpoint: ImportedApiEndpoint } | null>(null);
+  const [endpointRenameValue, setEndpointRenameValue] = React.useState('');
+  const [endpointRenameBusy, setEndpointRenameBusy] = React.useState(false);
+  const [endpointRenameError, setEndpointRenameError] = React.useState('');
   const [apiImportFiles, setApiImportFiles] = React.useState<File[]>([]);
   const [apiImportBusy, setApiImportBusy] = React.useState(false);
+  const [apiImportError, setApiImportError] = React.useState('');
   const [environmentSearch, setEnvironmentSearch] = React.useState('');
   const [environmentActionBusy, setEnvironmentActionBusy] = React.useState(false);
-  const [dataPreview, setDataPreview] = React.useState<any | null>(null);
-  const [dataPreviewOpen, setDataPreviewOpen] = React.useState(false);
-  const [dataPreviewLoading, setDataPreviewLoading] = React.useState(false);
-  const [previewOverrides, setPreviewOverrides] = React.useState<Record<string, string>>({});
-  const [previewSaveStrategies, setPreviewSaveStrategies] = React.useState<Record<string, string>>({});
-  const [previewSaveSources, setPreviewSaveSources] = React.useState<Record<string, string>>({});
-  const [previewTestCaseVersionId, setPreviewTestCaseVersionId] = React.useState('');
-  const [previewSaveStatus, setPreviewSaveStatus] = React.useState('');
+  const [environmentActionError, setEnvironmentActionError] = React.useState('');
+
+  React.useEffect(() => {
+    if (!environmentMenuOpen) return undefined;
+
+    const updatePosition = () => {
+      const button = environmentMenuButtonRef.current;
+      if (!button) return;
+      const rect = button.getBoundingClientRect();
+      const width = rect.width;
+      setEnvironmentMenuPosition({
+        left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)),
+        top: rect.bottom + 4,
+        width,
+      });
+    };
+    const closeOnOutsidePointer = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (!environmentMenuButtonRef.current?.contains(target) && !environmentMenuRef.current?.contains(target)) {
+        setEnvironmentMenuOpen(false);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setEnvironmentMenuOpen(false);
+    };
+
+    updatePosition();
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
+    document.addEventListener('mousedown', closeOnOutsidePointer);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
+      document.removeEventListener('mousedown', closeOnOutsidePointer);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [environmentMenuOpen]);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -1654,111 +1863,69 @@ export const ApiExecutionPage: React.FC = () => {
   }, []);
 
   React.useEffect(() => {
-    const updateExplorerHeight = () => {
-      const requestHeight = requestWorkspaceRef.current?.getBoundingClientRect().height ?? 0;
-      const responseHeight = responsePanelRef.current?.getBoundingClientRect().height ?? 0;
-      if (requestHeight > 0 && responseHeight > 0) {
-        setExplorerHeight(requestHeight + responseHeight + 16);
-      }
-    };
-
-    const observer = new ResizeObserver(updateExplorerHeight);
-    if (requestWorkspaceRef.current) observer.observe(requestWorkspaceRef.current);
-    if (responsePanelRef.current) observer.observe(responsePanelRef.current);
-    updateExplorerHeight();
-    return () => observer.disconnect();
-  }, []);
-
-  React.useEffect(() => {
-    try {
-      const rawImports = localStorage.getItem(importedKey);
-      const rawManuals = localStorage.getItem(manualKey);
-      const rawSaved = localStorage.getItem(savedKey);
-      const rawHistory = localStorage.getItem(historyKey);
-      const rawEnv = localStorage.getItem(envSelectionKey);
-      const rawSelection = localStorage.getItem(selectionKey);
-      const rawResponses = localStorage.getItem(responsesKey);
-      const rawDrafts = localStorage.getItem(draftsKey);
-      const rawRuntimeData = localStorage.getItem(runtimeDataKeyStorage);
-      const parsedImports = rawImports ? (JSON.parse(rawImports) as ImportedArtifact[]) : [];
-      const parsedManuals = rawManuals ? (JSON.parse(rawManuals) as ManualRequestRecord[]) : [];
-      const parsedSaved = rawSaved ? (JSON.parse(rawSaved) as SavedRequestRecord[]) : [];
-      const parsedHistory = rawHistory ? (JSON.parse(rawHistory) as HistoryRecord[]) : [];
-      const parsedSelection = rawSelection ? (JSON.parse(rawSelection) as SelectionState | null) : null;
-      const parsedResponses = rawResponses ? (JSON.parse(rawResponses) as Record<string, ResponseState>) : {};
-      const parsedDrafts = rawDrafts ? (JSON.parse(rawDrafts) as Record<string, PersistedRequestDraft>) : {};
-      const parsedRuntimeData = rawRuntimeData ? (JSON.parse(rawRuntimeData) as RuntimeDataCache) : {};
-
-      const hydratedImports = parsedImports.map(hydrateImportedArtifact);
-      const hydratedManuals = parsedManuals.map((item) => ({
-        ...item,
-        draft: { ...createDraft(), ...item.draft, binaryFile: null, settings: { ...createDefaultSettings(), ...item.draft.settings }, auth: { ...createDefaultAuth(), ...item.draft.auth } },
-      }));
-      const hydratedSaved = parsedSaved.map((item) => ({
-        ...item,
-        draft: { ...createDraft(), ...item.draft, binaryFile: null, settings: { ...createDefaultSettings(), ...item.draft.settings }, auth: { ...createDefaultAuth(), ...item.draft.auth } },
-      }));
-
-      setImportedArtifacts(hydratedImports);
-      setManualRequests(hydratedManuals);
-      setSavedRequests(hydratedSaved);
-      setHistory(parsedHistory);
-      setResponseCache(parsedResponses);
-      setDraftCache(parsedDrafts);
-      setRuntimeData(parsedRuntimeData);
-      setActiveEnvironmentId(rawEnv || '');
-
-      const firstCollection = hydratedImports.find((item) => item.kind === 'api') as ImportedApiCollection | undefined;
-      const firstEndpoint = firstCollection?.endpoints[0];
-      const firstManual = hydratedManuals[0];
-      const restoredApi = parsedSelection?.kind === 'api-endpoint'
-        ? hydratedImports
-            .filter((item): item is ImportedApiCollection => item.kind === 'api')
-            .find((collection) => collection.id === parsedSelection.collectionId)?.endpoints.find((endpoint) => endpoint.id === parsedSelection.endpointId)
-        : null;
-      const restoredManual = parsedSelection?.kind === 'manual' ? hydratedManuals.find((item) => item.id === parsedSelection.id) : null;
-      const restoredSaved = parsedSelection?.kind === 'saved' ? hydratedSaved.find((item) => item.id === parsedSelection.id) : null;
-      if (restoredApi && parsedSelection?.kind === 'api-endpoint') {
-        setSelection(parsedSelection);
-        setDraft(cloneJson(restoredApi.requestTemplate));
-      } else if (restoredManual && parsedSelection?.kind === 'manual') {
-        setSelection(parsedSelection);
-        setDraft(cloneJson(restoredManual.draft));
-      } else if (restoredSaved && parsedSelection?.kind === 'saved') {
-        setSelection(parsedSelection);
-        setDraft(cloneJson(restoredSaved.draft));
-      } else if (firstEndpoint) {
-        const fallbackSelection = { kind: 'api-endpoint' as const, id: firstEndpoint.id, collectionId: firstCollection.id, endpointId: firstEndpoint.id };
-        setSelection(fallbackSelection);
-        setDraft(cloneJson(firstEndpoint.requestTemplate));
-      } else if (firstManual) {
-        setSelection({ kind: 'manual', id: firstManual.id });
-        setDraft(cloneJson(firstManual.draft));
-      } else if (hydratedSaved[0]) {
-        setSelection({ kind: 'saved', id: hydratedSaved[0].id });
-        setDraft(cloneJson(hydratedSaved[0].draft));
-      } else {
-        setSelection(null);
-        setDraft(createDraft());
-      }
-
-      setHydratedProjectId(projectId);
-    } catch {
-      setImportedArtifacts([]);
-      setManualRequests([]);
-      setSavedRequests([]);
-      setHistory([]);
-      setSelection(null);
-      setDraft(createDraft());
-      setActiveEnvironmentId('');
-      setHydratedProjectId(projectId);
-    }
-  }, [projectId, importedKey, manualKey, savedKey, historyKey, envSelectionKey, selectionKey, responsesKey, draftsKey, runtimeDataKeyStorage]);
+    // Remove only superseded snapshots. The current workspace snapshot is
+    // session-scoped so a browser refresh restores the request and response,
+    // while sign-out still clears it through clearSensitiveBrowserState().
+    clearLegacyApiWorkspaceState();
+    const restored = readApiWorkspaceSession(projectId);
+    const restoredSelection = restored?.selection ?? null;
+    const restoredDraft = restored?.draft ? cloneJson(restored.draft) : sanitizeDraftForStorage(createDraft());
+    const restoredDraftCache = { ...(restored?.draftCache ?? {}) };
+    const restoredKey = responseCacheKey(restoredSelection);
+    if (restoredKey) restoredDraftCache[restoredKey] = restoredDraft;
+    setImportedArtifacts([]);
+    setManualRequests(Array.isArray(restored?.manualRequests) ? restored.manualRequests : []);
+    setSavedRequests(Array.isArray(restored?.savedRequests) ? restored.savedRequests : []);
+    setHistory(Array.isArray(restored?.history) ? restored.history : []);
+    setResponseCache(restored?.responseCache && typeof restored.responseCache === 'object' ? restored.responseCache : {});
+    setDraftCache(restoredDraftCache);
+    setRuntimeData({});
+    setSelection(restoredSelection);
+    setDraft(restoredDraft);
+    setResponse(restored?.response && typeof restored.response === 'object' ? restored.response : emptyResponseState());
+    setActiveEnvironmentId(typeof restored?.activeEnvironmentId === 'string' ? restored.activeEnvironmentId : '');
+    setResponseTab(restored?.responseTab ?? 'response');
+    setResponseBodyView(restored?.responseBodyView ?? 'pretty');
+    setBottomTab(restored?.bottomTab ?? 'related');
+    setRequestTab(restored?.requestTab ?? 'params');
+    setExpandedCollections(restored?.expandedCollections && typeof restored.expandedCollections === 'object' ? restored.expandedCollections : {});
+    setExpandedFolders(restored?.expandedFolders && typeof restored.expandedFolders === 'object' ? restored.expandedFolders : {});
+    setActiveRequestLog(typeof restored?.activeRequestLog === 'string' ? restored.activeRequestLog : 'Ready to send');
+    setUseTestData(Boolean(restored?.useTestData));
+    initializedEnvironmentSelectionRef.current = false;
+    setHydratedProjectId(projectId);
+  }, [projectId]);
 
   React.useEffect(() => {
     if (!lastHydrated) return;
-    localStorage.setItem(importedKey, JSON.stringify(importedArtifacts.map(persistedImportedArtifact)));
-  }, [importedArtifacts, importedKey, lastHydrated]);
+    const selectedResponseKey = responseCacheKey(selection);
+    const snapshot: ApiWorkspaceSessionSnapshot = {
+      selection,
+      draft: sanitizeDraftForStorage(draft),
+      draftCache,
+      response,
+      responseCache: selectedResponseKey && response.startedAt
+        ? { ...responseCache, [selectedResponseKey]: response }
+        : responseCache,
+      manualRequests,
+      savedRequests,
+      history,
+      activeEnvironmentId,
+      responseTab,
+      responseBodyView,
+      bottomTab,
+      requestTab,
+      expandedCollections,
+      expandedFolders,
+      activeRequestLog,
+      useTestData,
+    };
+    try {
+      window.sessionStorage.setItem(apiWorkspaceSessionStorageKey(projectId), JSON.stringify(snapshot));
+    } catch {
+      // Storage can be disabled or full; the open workspace remains usable.
+    }
+  }, [activeEnvironmentId, activeRequestLog, bottomTab, draft, draftCache, expandedCollections, expandedFolders, history, lastHydrated, manualRequests, projectId, requestTab, response, responseBodyView, responseCache, responseTab, savedRequests, selection, useTestData]);
 
   // Migrate collections previously stored only in the API workspace into the
   // shared backend repository used by Requirements and other project pages.
@@ -1781,6 +1948,67 @@ export const ApiExecutionPage: React.FC = () => {
       });
     }
   }, [importedArtifacts, lastHydrated, projectId]);
+
+  // Rehydrate API collections from the shared backend repository when this
+  // page is remounted. The overview and other modules read these records from
+  // the backend, so the explorer must not depend on a previous in-memory tab.
+  React.useEffect(() => {
+    if (!lastHydrated || sharedApiServices.length === 0 || sharedApiOperations.length === 0) return;
+    setImportedArtifacts((current) => {
+      if (current.some((artifact) => artifact.kind === 'api')) return current;
+
+      const collections = sharedApiServices.map((service): ImportedApiCollection => {
+        const serviceOperations = sharedApiOperations.filter((operation) => operation.serviceId === service.id);
+        const endpoints: ImportedApiEndpoint[] = serviceOperations.map((operation) => {
+          const savedTemplate = savedEditorTemplate(operation.sourceOperation);
+          const requestTemplate = savedTemplate ? cloneJson(savedTemplate) : createDraft();
+          requestTemplate.name = operation.name || `${operation.method} ${operation.path}`;
+          requestTemplate.method = (operation.method.toUpperCase() as HttpMethod);
+          requestTemplate.url = requestEditorUrl(operation, `${service.baseUrl || ''}${operation.path}`);
+          const importedHeaders = Array.isArray((operation.sourceOperation?.raw as { requestHeaders?: unknown } | undefined)?.requestHeaders)
+            ? ((operation.sourceOperation?.raw as { requestHeaders: unknown[] }).requestHeaders).flatMap((entry) => {
+              if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return [];
+              const header = entry as { name?: unknown; value?: unknown };
+              const name = String(header.name || '').trim();
+              return name ? [createHeaderRow(name, String(header.value || ''))] : [];
+            })
+            : [];
+          if (!savedTemplate) requestTemplate.headers = importedHeaders.length > 0 ? importedHeaders : requestTemplate.headers;
+          const restoredPostmanBody = !savedTemplate && applyPostmanBodyTemplate(requestTemplate, operation.sourceOperation?.raw);
+          requestTemplate.rawBody = !savedTemplate && !restoredPostmanBody && operation.sampleRequestBody
+            ? JSON.stringify(operation.sampleRequestBody, null, 2)
+            : requestTemplate.rawBody;
+          return {
+            id: operation.id,
+            backendOperationId: operation.id,
+            backendServiceId: service.id,
+            groupId: service.id,
+            groupName: service.name,
+            name: operation.name || `${operation.method} ${operation.path}`,
+            method: operation.method.toUpperCase() as HttpMethod,
+            path: operation.path,
+            url: requestTemplate.url,
+            description: operation.description || '',
+            requestTemplate,
+            raw: operation.sourceOperation?.raw || {},
+          };
+        });
+        return {
+          id: service.id,
+          kind: 'api',
+          name: service.name,
+          sourceFormat: 'backend',
+          rawText: '',
+          parsed: null,
+          lineCount: endpoints.length,
+          summary: `${endpoints.length} endpoint${endpoints.length === 1 ? '' : 's'} from shared API contract`,
+          endpoints,
+        };
+      }).filter((collection) => collection.endpoints.length > 0);
+
+      return collections.length > 0 ? [...current, ...collections] : current;
+    });
+  }, [lastHydrated, sharedApiOperations, sharedApiServices]);
 
   React.useEffect(() => {
     if (!lastHydrated) return;
@@ -1809,59 +2037,33 @@ export const ApiExecutionPage: React.FC = () => {
       (artifact): artifact is ImportedEnvironment => artifact.kind === 'env'
         && artifact.sourceFormat !== 'auto'
         && !managedNames.has(artifact.name.trim().toLowerCase())
+        && !deletedEnvironmentNamesRef.current.has(artifact.name.trim().toLowerCase())
         && !syncedEnvironmentArtifactIdsRef.current.has(artifact.id),
     );
     if (localOnly.length === 0) return;
     localOnly.forEach((artifact) => syncedEnvironmentArtifactIdsRef.current.add(artifact.id));
-    void environmentService.batchUpsertEnvironments(projectId, localOnly.map((artifact) => ({
+    const syncPromise = environmentService.batchUpsertEnvironments(projectId, localOnly.map((artifact) => ({
       name: artifact.name,
       baseUrl: resolveEnvironmentBaseUrl(artifact.variables),
       variables: artifact.variables,
-    }))).then(() => queryClient.invalidateQueries({ queryKey: queryKeys.environments(projectId) }))
+    }))).then(() => queryClient.invalidateQueries({ queryKey: queryKeys.environments(projectId) }));
+    environmentSyncPromisesRef.current.add(syncPromise);
+    void syncPromise
       .catch(() => {
         localOnly.forEach((artifact) => syncedEnvironmentArtifactIdsRef.current.delete(artifact.id));
-      });
+      })
+      .finally(() => environmentSyncPromisesRef.current.delete(syncPromise));
   }, [importedArtifacts, lastHydrated, managedEnvironments, projectId, queryClient]);
 
   React.useEffect(() => {
-    if (!lastHydrated) return;
-    localStorage.setItem(manualKey, JSON.stringify(manualRequests.map((item) => ({ ...item, draft: sanitizeDraftForStorage(item.draft) }))));
-  }, [manualRequests, manualKey, lastHydrated]);
-
-  React.useEffect(() => {
-    if (!lastHydrated) return;
-    localStorage.setItem(savedKey, JSON.stringify(savedRequests.map((item) => ({ ...item, draft: sanitizeDraftForStorage(item.draft) }))));
-  }, [savedRequests, savedKey, lastHydrated]);
-
-  React.useEffect(() => {
-    if (!lastHydrated) return;
-    localStorage.setItem(historyKey, JSON.stringify(history));
-  }, [history, historyKey, lastHydrated]);
-
-  React.useEffect(() => {
-    if (!lastHydrated) return;
-    localStorage.setItem(envSelectionKey, activeEnvironmentId);
-  }, [activeEnvironmentId, envSelectionKey, lastHydrated]);
-
-  React.useEffect(() => {
-    if (!lastHydrated) return;
-    localStorage.setItem(selectionKey, JSON.stringify(selection));
-  }, [selection, selectionKey, lastHydrated]);
-
-  React.useEffect(() => {
-    if (!lastHydrated) return;
-    localStorage.setItem(responsesKey, JSON.stringify(responseCache));
-  }, [responseCache, responsesKey, lastHydrated]);
-
-  React.useEffect(() => {
-    if (!lastHydrated) return;
-    localStorage.setItem(draftsKey, JSON.stringify(draftCache));
-  }, [draftCache, draftsKey, lastHydrated]);
-
-  React.useEffect(() => {
-    if (!lastHydrated) return;
-    localStorage.setItem(runtimeDataKeyStorage, JSON.stringify(runtimeData));
-  }, [runtimeData, runtimeDataKeyStorage, lastHydrated]);
+    const clearTransientState = () => {
+      setImportedArtifacts([]); setManualRequests([]); setSavedRequests([]); setHistory([]);
+      setResponseCache({}); setDraftCache({}); setRuntimeData({}); setSelection(null);
+      setDraft(createDraft()); setResponse(emptyResponseState()); setActiveEnvironmentId('');
+    };
+    window.addEventListener('testforge:clear-sensitive-state', clearTransientState);
+    return () => window.removeEventListener('testforge:clear-sensitive-state', clearTransientState);
+  }, []);
 
   React.useEffect(() => {
     if (!lastHydrated) return;
@@ -1886,9 +2088,16 @@ export const ApiExecutionPage: React.FC = () => {
   );
   const environments = React.useMemo(
     () => {
-      const candidates = importedArtifacts
+      const localCandidates = importedArtifacts
         .filter((item): item is ImportedEnvironment => item.kind === 'env')
         .filter((environment) => environment.sourceFormat !== 'auto' && !/\(from \.env\)$/i.test(environment.name));
+      // The manager is backed by the canonical project query. Include that
+      // query directly so the top-level selector cannot lag behind the
+      // manager while imported artifacts are being rehydrated.
+      const candidates = [
+        ...localCandidates,
+        ...managedEnvironments.map(environmentDtoToArtifact),
+      ];
       const byName = new Map<string, ImportedEnvironment>();
       candidates.forEach((environment) => {
         const key = environment.name.trim().toLowerCase();
@@ -1897,7 +2106,7 @@ export const ApiExecutionPage: React.FC = () => {
       });
       return Array.from(byName.values());
     },
-    [importedArtifacts],
+    [importedArtifacts, managedEnvironments],
   );
   const unknownImports = React.useMemo(
     () => importedArtifacts.filter((item): item is ImportedUnknown => item.kind === 'unknown'),
@@ -1935,10 +2144,25 @@ export const ApiExecutionPage: React.FC = () => {
   }, [activeEnvironmentId, lastHydrated, projectId, queryClient]);
 
   React.useEffect(() => {
-    if (activeEnvironmentId && environments.some((environment) => environment.id === activeEnvironmentId)) return;
-    if (environments.length > 0) setActiveEnvironmentId(environments[0].id);
-    else if (activeEnvironmentId) setActiveEnvironmentId('');
-  }, [activeEnvironmentId, environments]);
+    if (activeEnvironmentId && environments.some((environment) => environment.id === activeEnvironmentId)) {
+      initializedEnvironmentSelectionRef.current = true;
+      return;
+    }
+    if (activeEnvironmentId) {
+      setActiveEnvironmentId('');
+      return;
+    }
+    // Use the first environment only for the initial page load. Once the user
+    // chooses “No environment”, keep that explicit selection.
+    // Restore only the environment the user previously selected. A project
+    // with no saved default remains on "No environment".
+    if (!initializedEnvironmentSelectionRef.current && environments.length > 0) {
+      initializedEnvironmentSelectionRef.current = true;
+      const savedDefault = managedEnvironments.find((environment) => environment.isDefault
+        && environments.some((candidate) => candidate.id === environment.id));
+      if (savedDefault) setActiveEnvironmentId(savedDefault.id);
+    }
+  }, [activeEnvironmentId, environments, managedEnvironments]);
 
   const selectedApiEndpoint = React.useMemo(() => {
     if (selection?.kind !== 'api-endpoint') return null;
@@ -1948,6 +2172,33 @@ export const ApiExecutionPage: React.FC = () => {
     }
     return null;
   }, [apiCollections, selection]);
+
+  // Keep only the selected endpoint identity across a refresh. Request drafts,
+  // responses, headers, and credentials remain memory-only.
+  React.useEffect(() => {
+    if (!selection || selection.kind !== 'api-endpoint') return;
+    try {
+      window.sessionStorage.setItem(apiSelectionStorageKey(projectId), JSON.stringify(selection));
+    } catch {
+      // Storage may be unavailable; the current selection still works.
+    }
+  }, [projectId, selection]);
+
+  React.useEffect(() => {
+    if (!lastHydrated || apiCollections.length === 0 || restoredApiSelectionProjectRef.current === projectId) return;
+    restoredApiSelectionProjectRef.current = projectId;
+    const saved = readPersistedApiSelection(projectId);
+    if (!saved) return;
+    const collection = apiCollections.find((candidate) => candidate.id === saved.collectionId);
+    const endpoint = collection?.endpoints.find((candidate) => candidate.id === saved.endpointId);
+    if (!collection || !endpoint) {
+      try { window.sessionStorage.removeItem(apiSelectionStorageKey(projectId)); } catch { /* storage may be unavailable */ }
+      return;
+    }
+    setExpandedCollections((current) => ({ ...current, [collection.id]: true }));
+    setSelection(saved);
+    setDraft(cloneJson(endpoint.requestTemplate));
+  }, [apiCollections, lastHydrated, projectId]);
 
   const visibleApiCollections = React.useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
@@ -2004,37 +2255,6 @@ export const ApiExecutionPage: React.FC = () => {
       });
     }
   }, [selectedApiEndpoint, selection, draftCache]);
-
-  // Keep the shared operation in sync with edits made in the API workspace.
-  // Requirements and test generation read this persisted sample body.
-  React.useEffect(() => {
-    if (!lastHydrated || selection?.kind !== 'api-endpoint' || !selectedApiEndpoint) return;
-    const payload = payloadFromDraft(draft);
-    const signature = JSON.stringify(payload);
-    const timer = window.setTimeout(() => {
-      void (async () => {
-        const services = await apiService.listServices(projectId);
-        const groups = await Promise.all(services.map(async (service) => ({
-          service,
-          operations: await apiService.listOperations(projectId, service.id),
-        })));
-        const operations = groups.flatMap(({ operations }) => operations.filter((operation) =>
-          operation.method.toUpperCase() === draft.method.toUpperCase()
-          && (comparableApiPath(operation.path) === comparableApiPath(selectedApiEndpoint.path)
-            || operation.name.trim().toLowerCase() === selectedApiEndpoint.name.trim().toLowerCase()),
-        ));
-        const pending = operations.filter((operation) => {
-          const syncKey = `${operation.id}:${signature}`;
-          if (payloadSyncRef.current[operation.id] === syncKey) return false;
-          payloadSyncRef.current[operation.id] = syncKey;
-          return true;
-        });
-        await Promise.all(pending.map((operation) => apiService.updateOperation(projectId, operation.serviceId, operation.id, { sampleRequestBody: payload })));
-        if (pending.length > 0) await queryClient.invalidateQueries({ queryKey: queryKeys.operations(projectId) });
-      })().catch(() => undefined);
-    }, 500);
-    return () => window.clearTimeout(timer);
-  }, [apiCollections, draft, lastHydrated, projectId, queryClient, selectedApiEndpoint, selection, sharedApiOperations]);
 
   React.useEffect(() => {
     manualRequestsRef.current = manualRequests;
@@ -2112,6 +2332,13 @@ export const ApiExecutionPage: React.FC = () => {
   };
 
   const saveCurrentRequest = async () => {
+    const tokenToSave = pendingEnvironmentToken.trim();
+    if (tokenToSave && tokenToSave !== savedPendingEnvironmentTokenRef.current) {
+      await updateEnvironmentToken(tokenToSave);
+      // Keep it visible only for this open editor session. A reload receives
+      // the secure masked environment record instead of the secret value.
+      savedPendingEnvironmentTokenRef.current = tokenToSave;
+    }
     const persisted = sanitizeDraftForStorage(draft);
     const now = Date.now();
     const confirmation = `Saved ${draft.name}`;
@@ -2129,46 +2356,32 @@ export const ApiExecutionPage: React.FC = () => {
       if (key) {
         setDraftCache((current) => ({ ...current, [key]: persisted }));
       }
-      const selectedCollection = apiCollections.find((collection) => collection.endpoints.some((endpoint) => endpoint.id === selection.endpointId));
-      const candidates = sharedApiOperations.filter((operation) =>
-        operation.method.toUpperCase() === persisted.method.toUpperCase()
-        && comparableApiPath(operation.path) === comparableApiPath(selectedApiEndpoint?.path),
-      );
-      const serviceOperation = candidates.find((operation) =>
-        operation.serviceName?.toLowerCase() === selectedCollection?.name?.toLowerCase(),
-      );
       try {
-        // Always read the authoritative backend list. The cached operation
-        // query can contain the pre-import record or an old duplicate.
+        // An imported request has a durable operation ID. Updating by method
+        // and path is unsafe because Postman permits several named requests
+        // at the same URL (for example dev/uat/prod token requests).
+        const operationId = selectedApiEndpoint?.backendOperationId || selection.endpointId;
         const services = await apiService.listServices(projectId);
         const operationGroups = await Promise.all(services.map(async (service) => ({
           service,
           operations: await apiService.listOperations(projectId, service.id),
         })));
-        const authoritative = operationGroups.flatMap(({ service, operations }) => operations
-          .filter((operation) => operation.method.toUpperCase() === persisted.method.toUpperCase()
-            && (comparableApiPath(operation.path) === comparableApiPath(selectedApiEndpoint?.path)
-              || operation.name.trim().toLowerCase() === (selectedApiEndpoint?.name || persisted.name).trim().toLowerCase()))
-          .map((operation) => ({ ...operation, serviceName: service.name })));
-        const byId = new Map(authoritative.map((operation) => [operation.id, operation]));
-        // Keep every matching backend operation in sync. A project can have
-        // duplicate records after repeated contract imports; Requirements
-        // may map to any of them, so updating only the cached ID can leave a
-        // stale import-time payload behind.
-        let operationsToSync = Array.from(byId.values());
-        if (operationsToSync.length === 0) operationsToSync = serviceOperation ? [serviceOperation] : candidates;
-        if (operationsToSync.length === 0) {
+        const target = operationGroups.flatMap(({ service, operations }) => operations.map((operation) => ({ operation, service })))
+          .find(({ operation }) => operation.id === operationId);
+        if (!target) {
           setActiveRequestLog('Saved locally, but no matching backend API operation was found');
           return;
         }
-        await Promise.all(operationsToSync.map((operation) => apiService.updateOperation(projectId, operation.serviceId, operation.id, {
-          name: persisted.name.trim() || operation.name,
+        await apiService.updateOperation(projectId, target.service.id, target.operation.id, {
+          name: persisted.name.trim() || target.operation.name,
           method: persisted.method,
           path: comparableApiPath(persisted.url),
+          requestUrl: persisted.url,
           authenticationType: persisted.auth.type,
           status: 'active',
           sampleRequestBody: payloadFromDraft(persisted),
-        })));
+          sourceOperation: sourceOperationWithSavedEditor(target.operation.sourceOperation, persisted),
+        });
         await queryClient.invalidateQueries({ queryKey: queryKeys.operations(projectId) });
       } catch {
         setActiveRequestLog('Saved locally, but backend payload sync failed');
@@ -2214,9 +2427,11 @@ export const ApiExecutionPage: React.FC = () => {
             name: operationName,
             method: persisted.method,
             path,
+            requestUrl: persisted.url,
             authenticationType: persisted.auth.type,
             status: 'active',
             sampleRequestBody: payloadFromDraft(persisted),
+            sourceOperation: sourceOperationWithSavedEditor(operation.sourceOperation, persisted),
           });
         } else {
           operation = await apiService.createOperation(projectId, service.id, {
@@ -2228,6 +2443,8 @@ export const ApiExecutionPage: React.FC = () => {
           });
           operation = await apiService.updateOperation(projectId, service.id, operation.id, {
             sampleRequestBody: payloadFromDraft(persisted),
+            requestUrl: persisted.url,
+            sourceOperation: { requestEditor: persisted },
           });
         }
 
@@ -2306,6 +2523,71 @@ export const ApiExecutionPage: React.FC = () => {
     setResponse(emptyResponseState());
   };
 
+  const openEndpointRename = (collection: ImportedApiCollection, endpoint: ImportedApiEndpoint) => {
+    setEndpointRenameTarget({ collection, endpoint });
+    setEndpointRenameValue(endpoint.name);
+    setEndpointRenameError('');
+  };
+
+  const closeEndpointRename = (force = false) => {
+    if (endpointRenameBusy && !force) return;
+    setEndpointRenameTarget(null);
+    setEndpointRenameValue('');
+    setEndpointRenameError('');
+  };
+
+  const renameImportedEndpoint = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!endpointRenameTarget) return;
+    const nextName = endpointRenameValue.trim();
+    if (!nextName) {
+      setEndpointRenameError('Enter an endpoint name.');
+      return;
+    }
+
+    const { collection, endpoint } = endpointRenameTarget;
+    setEndpointRenameBusy(true);
+    setEndpointRenameError('');
+    try {
+      const matchingOperation = sharedApiOperations.find((operation) =>
+        (endpoint.backendOperationId && operation.id === endpoint.backendOperationId)
+        || (endpoint.backendServiceId && operation.serviceId === endpoint.backendServiceId
+          && operation.method.toUpperCase() === endpoint.method.toUpperCase()
+          && operation.path === endpoint.path)
+        || (operation.serviceName?.toLowerCase() === collection.name.toLowerCase()
+          && operation.method.toUpperCase() === endpoint.method.toUpperCase()
+          && operation.path === endpoint.path),
+      );
+      const serviceId = endpoint.backendServiceId || matchingOperation?.serviceId;
+      const operationId = endpoint.backendOperationId || matchingOperation?.id;
+      if (serviceId && operationId) {
+        await apiService.updateOperation(projectId, serviceId, operationId, { name: nextName });
+        await queryClient.invalidateQueries({ queryKey: queryKeys.operations(projectId) });
+      }
+
+      setImportedArtifacts((current) => current.map((artifact) => {
+        if (artifact.kind !== 'api' || artifact.id !== collection.id) return artifact;
+        return {
+          ...artifact,
+          endpoints: artifact.endpoints.map((candidate) => candidate.id !== endpoint.id
+            ? candidate
+            : { ...candidate, name: nextName, requestTemplate: { ...candidate.requestTemplate, name: nextName } }),
+        };
+      }));
+      if (selection?.kind === 'api-endpoint' && selection.endpointId === endpoint.id) {
+        setDraft((current) => ({ ...current, name: nextName }));
+        const key = responseCacheKey(selection);
+        if (key) setDraftCache((current) => current[key] ? { ...current, [key]: { ...current[key], name: nextName } } : current);
+      }
+      setActiveRequestLog(`Renamed endpoint to ${nextName}`);
+      closeEndpointRename(true);
+    } catch {
+      setEndpointRenameError('Could not rename this endpoint. Try again.');
+    } finally {
+      setEndpointRenameBusy(false);
+    }
+  };
+
   const deleteImportedEndpoint = async () => {
     if (!endpointDeleteTarget) return;
     const { collection, endpoint } = endpointDeleteTarget;
@@ -2326,7 +2608,6 @@ export const ApiExecutionPage: React.FC = () => {
         ? artifact
         : { ...artifact, endpoints: artifact.endpoints.filter((item) => item.id !== endpoint.id) })
       .filter((artifact) => artifact.kind !== 'api' || artifact.endpoints.length > 0);
-    localStorage.setItem(importedKey, JSON.stringify(remainingImports.map(persistedImportedArtifact)));
 
     if (selection?.kind === 'api-endpoint' && selection.endpointId === endpoint.id) {
       setSelection(null);
@@ -2377,7 +2658,6 @@ export const ApiExecutionPage: React.FC = () => {
     // Remove the local snapshot immediately as well. Otherwise a remount
     // hydrates the deleted contract and the migration effect can recreate it.
     const remainingImports = importedArtifacts.filter((item) => item.kind !== 'api');
-    localStorage.setItem(importedKey, JSON.stringify(remainingImports.map(persistedImportedArtifact)));
     if (selection?.kind === 'api-endpoint') {
       setSelection(null);
       setDraft(createDraft());
@@ -2401,6 +2681,9 @@ export const ApiExecutionPage: React.FC = () => {
   const importApiFiles = async (files: File[]) => {
     if (files.length === 0) return;
     setApiImportBusy(true);
+    setApiImportError('');
+    let importFailed = false;
+    let importCompleted = false;
     try {
       const parsedFiles = await Promise.all(
         files.map(async (file) => ({ file, artifact: await parseImportedFile(file) })),
@@ -2429,6 +2712,12 @@ export const ApiExecutionPage: React.FC = () => {
 
       let syncedEnvironments = envs;
       if (envs.length > 0) {
+        const missingBaseUrl = envs.find((environment) => !resolveEnvironmentBaseUrl(environment.variables));
+        if (missingBaseUrl) {
+          throw new Error(
+            `Environment "${missingBaseUrl.name}" has no HTTP API base URL. Add BASE_URL=https://api.example.com (or upload a dedicated API environment file).`,
+          );
+        }
         try {
           const result = await environmentService.batchUpsertEnvironments(projectId, envs.map((environment) => ({
             name: environment.name,
@@ -2436,8 +2725,12 @@ export const ApiExecutionPage: React.FC = () => {
             variables: environment.variables,
           })));
           syncedEnvironments = result.environments.map(environmentDtoToArtifact);
-        } catch {
-          setActiveRequestLog('Environment saved locally; shared environment sync failed');
+        } catch (error) {
+          importFailed = true;
+          syncedEnvironments = [];
+          const message = getApiErrorMessage(error, 'Environment could not be synchronized.');
+          setApiImportError(message);
+          setActiveRequestLog(`Environment import failed: ${message}`);
         }
       }
       if (syncedEnvironments.length > 0) {
@@ -2448,18 +2741,59 @@ export const ApiExecutionPage: React.FC = () => {
       const linkedCollections = collections.map((collection) => ({
         ...collection,
         endpoints: collection.endpoints.map((endpoint) => {
-          const operation = allOperations.find((candidate) =>
-            candidate.method.toUpperCase() === endpoint.method.toUpperCase()
-            && (comparableApiPath(candidate.path) === comparableApiPath(endpoint.path)
-              || candidate.name.trim().toLowerCase() === endpoint.name.trim().toLowerCase()),
-          );
+          const candidates = allOperations.filter((candidate) => candidate.method.toUpperCase() === endpoint.method.toUpperCase());
+          const operation = candidates.find((candidate) => candidate.name.trim().toLowerCase() === endpoint.name.trim().toLowerCase())
+            ?? (() => {
+              const pathMatches = candidates.filter((candidate) => comparableApiPath(candidate.path) === comparableApiPath(endpoint.path));
+              return pathMatches.length === 1 ? pathMatches[0] : undefined;
+            })();
           return operation ? { ...endpoint, backendOperationId: operation.id, backendServiceId: operation.serviceId } : endpoint;
         }),
       }));
 
-      setImportedArtifacts((current) => [...current, ...linkedCollections, ...syncedEnvironments, ...unknowns]);
-      if (syncedEnvironments.length > 0 && !activeEnvironmentId) setActiveEnvironmentId(syncedEnvironments[0].id);
-      const firstCollection = linkedCollections[0];
+      // The backend is the durable contract source. Use its exact normalized
+      // representation immediately after import so the first render and every
+      // later refresh show the same endpoint fields and tab values.
+      const canonicalCollections = linkedCollections.map((collection) => ({
+        ...collection,
+        endpoints: collection.endpoints.map((endpoint) => {
+          const operation = allOperations.find((candidate) => candidate.id === endpoint.backendOperationId);
+          if (!operation) return endpoint;
+          const service = allServices.find((candidate) => candidate.id === operation.serviceId);
+          const requestTemplate = createDraft();
+          requestTemplate.name = operation.name || `${operation.method} ${operation.path}`;
+          requestTemplate.method = operation.method.toUpperCase() as HttpMethod;
+          requestTemplate.url = requestEditorUrl(operation, `${service?.baseUrl || ''}${operation.path}`);
+          const requestHeaders = (operation.sourceOperation?.raw as { requestHeaders?: unknown } | undefined)?.requestHeaders;
+          if (Array.isArray(requestHeaders)) {
+            const headers = requestHeaders.flatMap((entry) => {
+              if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return [];
+              const header = entry as { name?: unknown; value?: unknown };
+              const name = String(header.name || '').trim();
+              return name ? [createHeaderRow(name, String(header.value || ''))] : [];
+            });
+            if (headers.length > 0) requestTemplate.headers = headers;
+          }
+          const restoredPostmanBody = applyPostmanBodyTemplate(requestTemplate, operation.sourceOperation?.raw);
+          if (!restoredPostmanBody && operation.sampleRequestBody) requestTemplate.rawBody = JSON.stringify(operation.sampleRequestBody, null, 2);
+          return {
+            ...endpoint,
+            id: operation.id,
+            backendOperationId: operation.id,
+            backendServiceId: operation.serviceId,
+            name: requestTemplate.name,
+            method: requestTemplate.method,
+            path: operation.path,
+            url: requestTemplate.url,
+            description: operation.description || '',
+            requestTemplate,
+            raw: operation.sourceOperation?.raw || {},
+          };
+        }),
+      }));
+
+      setImportedArtifacts((current) => [...current, ...canonicalCollections, ...syncedEnvironments, ...unknowns]);
+      const firstCollection = canonicalCollections[0];
       const firstEndpoint = firstCollection?.endpoints[0];
       if (firstEndpoint) {
         setExpandedCollections((current) => ({ ...current, [firstCollection.id]: true }));
@@ -2472,30 +2806,33 @@ export const ApiExecutionPage: React.FC = () => {
       if (syncedApiCount > 0) {
         setActiveRequestLog(`Synchronized ${syncedApiCount} API operation${syncedApiCount === 1 ? '' : 's'} for Requirements`);
       }
+      const firstSyncedEnvironment = syncedEnvironments[0];
+      if (!importFailed && firstSyncedEnvironment) {
+        await selectEnvironment(firstSyncedEnvironment.id);
+      }
       if (collections.length > 0) {
         void queryClient.invalidateQueries({ queryKey: queryKeys.services(projectId) });
         void queryClient.invalidateQueries({ queryKey: queryKeys.operations(projectId) });
       }
+      importCompleted = !importFailed;
+    } catch (error) {
+      const message = getApiErrorMessage(error, 'Unable to import the selected file(s).');
+      setApiImportError(message);
+      setActiveRequestLog(`Import failed: ${message}`);
     } finally {
       setApiImportBusy(false);
-      setApiImportFiles([]);
+      if (importCompleted) setApiImportFiles([]);
     }
   };
 
   const captureOAuthToken = (responseState: ResponseState) => {
-    if (!responseState.isJson) return;
+    if (!responseState.isJson || !responseState.status || responseState.status < 200 || responseState.status >= 300) return;
     const targetEnvironmentId = activeEnvironmentId || environments[0]?.id || autoTokenEnvironmentIdRef.current || makeId('auto-env');
     autoTokenEnvironmentIdRef.current = targetEnvironmentId;
     if (!activeEnvironmentId) setActiveEnvironmentId(targetEnvironmentId);
-    const payload = parseJsonSafely(responseState.body);
-    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return;
-    const tokenPayload = payload as Record<string, unknown>;
-    const nestedPayload = tokenPayload.data && typeof tokenPayload.data === 'object' && !Array.isArray(tokenPayload.data)
-      ? tokenPayload.data as Record<string, unknown>
-      : {};
-    const accessToken = normalizeBearerToken(String(tokenPayload.access_token || tokenPayload.accessToken || nestedPayload.access_token || nestedPayload.accessToken || ''));
-    if (!accessToken) return;
-    const expiresIn = Number(tokenPayload.expires_in || 0);
+    const capturedToken = extractOAuthTokenResponse(responseState.body);
+    if (!capturedToken) return;
+    const { accessToken, expiresIn } = capturedToken;
     const activeEnvironmentArtifact = importedArtifacts.find((artifact): artifact is ImportedEnvironment => artifact.kind === 'env' && artifact.id === targetEnvironmentId);
     const managedTokenEnvironment = managedEnvironments.find((environment) =>
       environment.id === targetEnvironmentId
@@ -2505,10 +2842,16 @@ export const ApiExecutionPage: React.FC = () => {
     const tokenKey = hasSnakeCaseToken ? 'access_token' : 'accessToken';
     const syncedVariables: Record<string, string> = {
       ...(activeEnvironmentArtifact?.variables || {}),
-      [tokenKey]: accessToken,
       accessToken,
+      access_token: accessToken,
       ...(expiresIn > 0 ? { tokenExpiresAt: String(Date.now() + expiresIn * 1000) } : {}),
     };
+
+    // The new token takes precedence immediately for this browser session as
+    // well as in the persisted active environment. No paste or Save action is
+    // required after a successful token-generation response.
+    setPendingEnvironmentToken(accessToken);
+    savedPendingEnvironmentTokenRef.current = accessToken;
 
     setImportedArtifacts((current) => {
       const hasTarget = current.some((artifact) => artifact.kind === 'env' && artifact.id === targetEnvironmentId);
@@ -2609,6 +2952,7 @@ export const ApiExecutionPage: React.FC = () => {
 
   const handleEnvironmentImport = async (data: ImportEnvironmentModalData) => {
     setEnvironmentActionBusy(true);
+    setEnvironmentActionError('');
     try {
       const payloads: Array<{ name: string; baseUrl: string; description?: string; variables?: Record<string, string>; timeout?: number }> = [];
       if (data.source === 'file' && data.files?.length) {
@@ -2635,14 +2979,30 @@ export const ApiExecutionPage: React.FC = () => {
       if (payloads.length === 0) throw new Error('Select an environment file or enter an environment URL.');
       const result = await environmentService.batchUpsertEnvironments(projectId, payloads);
       await queryClient.invalidateQueries({ queryKey: queryKeys.environments(projectId) });
+      if (result.environments[0]) {
+        const imported = result.environments.map(environmentDtoToArtifact);
+        setImportedArtifacts((current) => {
+          const importedNames = new Set(imported.map((environment) => environment.name.trim().toLowerCase()));
+          return [
+            ...current.filter((artifact) => artifact.kind !== 'env' || !importedNames.has(artifact.name.trim().toLowerCase())),
+            ...imported,
+          ];
+        });
+        await selectEnvironment(result.environments[0].id);
+      }
       setEnvironmentImportOpen(false);
       setActiveRequestLog(`Synchronized ${result.environments.length} environment${result.environments.length === 1 ? '' : 's'}`);
+    } catch (error) {
+      const message = getApiErrorMessage(error, 'Unable to import this environment.');
+      setEnvironmentActionError(message);
+      setActiveRequestLog(`Environment import failed: ${message}`);
     } finally {
       setEnvironmentActionBusy(false);
     }
   };
 
   const requestDeleteManagedEnvironment = (environment: EnvironmentDto) => {
+    setEnvironmentActionError('');
     setEnvironmentDeleteTarget(environment);
   };
 
@@ -2651,10 +3011,24 @@ export const ApiExecutionPage: React.FC = () => {
     const environment = environmentDeleteTarget;
     setEnvironmentActionBusy(true);
     try {
+      const normalizedName = environment.name.trim().toLowerCase();
+      deletedEnvironmentNamesRef.current.add(normalizedName);
+      // Legacy local imports are migrated asynchronously. Remove the matching
+      // artifact before deleting and wait for any migration already in flight;
+      // otherwise it can recreate the environment immediately after a 204.
+      setImportedArtifacts((current) => current.filter((artifact) =>
+        artifact.kind !== 'env'
+        || (artifact.id !== environment.id && artifact.name.trim().toLowerCase() !== normalizedName),
+      ));
+      await Promise.allSettled(Array.from(environmentSyncPromisesRef.current));
       await removeManagedEnvironment(environment.id);
       if (activeEnvironmentId === environment.id) setActiveEnvironmentId('');
       setActiveRequestLog(`Deleted environment ${environment.name}`);
       setEnvironmentDeleteTarget(null);
+    } catch (error) {
+      const message = getApiErrorMessage(error, 'Unable to delete this environment.');
+      setEnvironmentActionError(message);
+      setActiveRequestLog(`Could not delete environment ${environment.name}: ${message}`);
     } finally {
       setEnvironmentActionBusy(false);
     }
@@ -2698,26 +3072,43 @@ export const ApiExecutionPage: React.FC = () => {
     if (!activeEnvironment) return {};
     return activeEnvironment.variables;
   }, [activeEnvironment]);
+  const activeManagedEnvironment = React.useMemo(
+    () => managedEnvironments.find((environment) => environment.id === activeEnvironmentId)
+      ?? managedEnvironments.find((environment) => environment.name.trim().toLowerCase() === activeEnvironment?.name.trim().toLowerCase()),
+    [activeEnvironment?.name, activeEnvironmentId, managedEnvironments],
+  );
 
   const urlTemplateVariables = Array.from(draft.url.matchAll(/\{\{([^}]+)\}\}/g), (match) => match[1].trim());
   const missingUrlVariables = urlTemplateVariables.filter(
-    (name) => !Object.prototype.hasOwnProperty.call(currentEnvironmentVariables, name),
+    (name) => !Object.prototype.hasOwnProperty.call(currentEnvironmentVariables, name)
+      || !String(currentEnvironmentVariables[name] ?? '').trim(),
   );
   const hasResolvedUrlVariables = urlTemplateVariables.length > 0 && missingUrlVariables.length === 0;
   const urlVariablePreview = urlTemplateVariables.length > 0
     ? urlTemplateVariables.map((name) => `${name}: ${currentEnvironmentVariables[name] || '(blank)'}`).join('\n')
     : '';
-  const environmentToken = currentEnvironmentVariables.accessToken || currentEnvironmentVariables.access_token || '';
+  const environmentTokenCandidate = pendingEnvironmentToken || currentEnvironmentVariables.accessToken || currentEnvironmentVariables.access_token || '';
+  const environmentToken = isUsableOAuthToken(environmentTokenCandidate) ? environmentTokenCandidate : '';
+  const isMaskedSecret = (value: unknown): boolean => Boolean(value && typeof value === 'object' && ('masked' in value || 'secretRef' in value));
+  const environmentTokenReferenceConfigured = isMaskedSecret((activeManagedEnvironment?.variables as Record<string, unknown> | undefined)?.accessToken)
+    || isMaskedSecret((activeManagedEnvironment?.variables as Record<string, unknown> | undefined)?.access_token);
+  const environmentTokenConfigured = Boolean(environmentToken);
   const rawTokenExpiry = currentEnvironmentVariables.tokenExpiresAt || currentEnvironmentVariables.expires_at || currentEnvironmentVariables.expiresAt || '';
   const tokenExpiryMs = parseTokenExpiry(rawTokenExpiry);
-  const oauthTokenState = !environmentToken ? 'Missing token' : tokenExpiryMs > 0 && tokenNow >= tokenExpiryMs ? 'Expired' : 'Active';
+  const oauthTokenState = getOAuthTokenState(draft.auth.type, environmentTokenConfigured, environmentTokenReferenceConfigured, tokenExpiryMs, tokenNow);
 
-  const updateEnvironmentToken = (value: string) => {
+  const updateEnvironmentToken = async (value: string): Promise<void> => {
     const targetEnvironmentId = activeEnvironmentId || environments[0]?.id || autoTokenEnvironmentIdRef.current || makeId('auto-env');
     autoTokenEnvironmentIdRef.current = targetEnvironmentId;
     if (!activeEnvironmentId) setActiveEnvironmentId(targetEnvironmentId);
     const target = importedArtifacts.find((artifact): artifact is ImportedEnvironment => artifact.kind === 'env' && artifact.id === targetEnvironmentId);
-    const variables: Record<string, string> = { ...(target?.variables || {}), accessToken: value, access_token: value };
+    const managedTokenEnvironment = managedEnvironments.find((environment) =>
+      environment.id === targetEnvironmentId
+      || (target && environment.name.trim().toLowerCase() === target.name.trim().toLowerCase()),
+    );
+    // Preserve existing environment entries (including other masked secret
+    // references) while replacing only the token being pasted.
+    const variables: Record<string, string> = { ...(managedTokenEnvironment?.variables as Record<string, string> || target?.variables || {}), accessToken: value, access_token: value };
     delete variables.tokenExpiresAt;
     delete variables.expires_at;
     delete variables.expiresAt;
@@ -2733,10 +3124,6 @@ export const ApiExecutionPage: React.FC = () => {
       if (exists) return updated;
       return [...updated, { id: targetEnvironmentId, kind: 'env' as const, name: 'Default environment', sourceFormat: 'auto', rawText: '', lineCount: 2, summary: 'Environment saved automatically', entries: [{ kind: 'pair' as const, key: 'accessToken', value, raw: `accessToken=${value}` }, { kind: 'pair' as const, key: 'access_token', value, raw: `access_token=${value}` }], variables }];
     });
-    const managedTokenEnvironment = managedEnvironments.find((environment) =>
-      environment.id === targetEnvironmentId
-      || (target && environment.name.trim().toLowerCase() === target.name.trim().toLowerCase()),
-    );
     const persistToken = managedTokenEnvironment
       ? updateManagedEnvironment(managedTokenEnvironment.id, { variables })
       : environmentService.batchUpsertEnvironments(projectId, [{
@@ -2744,7 +3131,39 @@ export const ApiExecutionPage: React.FC = () => {
         baseUrl: target ? resolveEnvironmentBaseUrl(target.variables) : '',
         variables,
       }]);
-    void persistToken.then(() => queryClient.invalidateQueries({ queryKey: queryKeys.environments(projectId) }));
+    await persistToken;
+    await queryClient.invalidateQueries({ queryKey: queryKeys.environments(projectId) });
+  };
+
+  const updateEnvironmentVariable = async (name: string, value: string): Promise<void> => {
+    if (!activeEnvironmentId || !activeEnvironment) {
+      setActiveRequestLog('Select an environment before editing request variables');
+      return;
+    }
+    const variables: Record<string, string> = { ...activeEnvironment.variables, [name]: value };
+    setImportedArtifacts((current) => current.map((artifact) => {
+      if (artifact.kind !== 'env' || artifact.id !== activeEnvironmentId) return artifact;
+      const hasEntry = artifact.entries.some((entry) => entry.kind === 'pair' && entry.key === name);
+      const entries = hasEntry
+        ? artifact.entries.map((entry) => entry.kind === 'pair' && entry.key === name ? { ...entry, value, raw: `${name}=${value}` } : entry)
+        : [...artifact.entries, { kind: 'pair' as const, key: name, value, raw: `${name}=${value}` }];
+      return { ...artifact, variables, entries, summary: `${Object.keys(variables).length} variables` };
+    }));
+    try {
+      if (activeManagedEnvironment) {
+        await updateManagedEnvironment(activeManagedEnvironment.id, { variables });
+      } else {
+        await environmentService.batchUpsertEnvironments(projectId, [{
+          name: activeEnvironment.name,
+          baseUrl: resolveEnvironmentBaseUrl(variables),
+          variables,
+        }]);
+      }
+      await queryClient.invalidateQueries({ queryKey: queryKeys.environments(projectId) });
+      setActiveRequestLog(`Updated {{${name}}} for ${activeEnvironment.name}`);
+    } catch {
+      setActiveRequestLog(`Could not save {{${name}}}; the current editor keeps the new value`);
+    }
   };
 
 
@@ -2777,9 +3196,14 @@ export const ApiExecutionPage: React.FC = () => {
     setActiveRequestLog(`Sending ${draft.method} ${draft.url}`);
 
     let workingDraft = cloneJson(draft);
-    const environmentVariables = currentEnvironmentVariables;
+    const environmentVariables = withPendingEnvironmentToken(currentEnvironmentVariables, pendingEnvironmentToken);
+    // A masked/reference-only token is intentionally not a client-side
+    // credential. Do not substitute it into a manual request as though it
+    // were a usable access token.
+    if (!isUsableOAuthToken(environmentVariables.accessToken)) delete environmentVariables.accessToken;
+    if (!isUsableOAuthToken(environmentVariables.access_token)) delete environmentVariables.access_token;
     const selectedRuntimeKey = runtimeDataKey(selection);
-    const runtimeMappings = selectedRuntimeKey
+    const runtimeMappings = useTestData && selectedRuntimeKey
       ? runtimeData[selectedRuntimeKey] || detectRuntimeFields(workingDraft).map((field) => ({ field, strategy: defaultRuntimeStrategy(field, workingDraft) }))
       : [];
     let datasetValues: Record<string, string> = {};
@@ -2794,14 +3218,17 @@ export const ApiExecutionPage: React.FC = () => {
     const envResolved = replaceTemplateVariables(workingDraft.url, environmentVariables);
     workingDraft.url = envResolved;
 
-    const scriptHelpers = createScriptHelpers(workingDraft);
-    const preContext = {
-      request: workingDraft,
-      environment: environmentVariables,
-      helpers: scriptHelpers.helpers,
-      console: { log: (...args: unknown[]) => scriptHelpers.logLines.push(args.map((value) => String(value)).join(' ')) },
-    };
-    const preResult = runUserScript(workingDraft.preRequestScript, preContext);
+    const preResult = await runSandboxedScript({
+      phase: 'pre-request',
+      script: workingDraft.preRequestScript,
+      request: { method: workingDraft.method, url: workingDraft.url, headers: requestHeadersToRecord(workingDraft.headers), body: payloadFromDraft(workingDraft) },
+      variables: environmentVariables,
+    });
+    setLastScriptOutput(preResult.logs);
+    applyScriptMutations(workingDraft, preResult.mutations);
+    Object.entries(preResult.variables).forEach(([key, value]) => {
+      if (!/(token|secret|password|api.?key|authorization|credential|private.?key|access.?key)/i.test(key)) environmentVariables[key] = value;
+    });
     if (!preResult.ok) {
       setResponse((current) => ({
         ...current,
@@ -2848,6 +3275,61 @@ export const ApiExecutionPage: React.FC = () => {
         environmentVariables,
       );
 
+      // Test Data execution is deliberately server-side: the canonical
+      // resolver can access secrets without persisting or exposing them to
+      // the editor. The cloned draft is only a request template.
+      if (useTestData && selectedApiEndpoint?.backendOperationId) {
+        const testDataUrl = (() => {
+          try {
+            const url = new URL(workingDraft.url);
+            Object.entries(resolvedQueryParams).forEach(([key, value]) => url.searchParams.set(key, String(value)));
+            return url.toString();
+          } catch {
+            return urlWithParams;
+          }
+        })();
+        let executionBody: unknown = undefined;
+        if (workingDraft.bodyMode === 'form-data') {
+          executionBody = Object.fromEntries(workingDraft.formDataRows.filter((row) => row.enabled && row.key.trim()).map((row) => [row.key.trim(), replaceTemplateVariables(row.value, environmentVariables)]));
+        } else if (workingDraft.bodyMode === 'x-www-form-urlencoded') {
+          executionBody = Object.fromEntries(workingDraft.urlEncodedRows.filter((row) => row.enabled && row.key.trim()).map((row) => [row.key.trim(), replaceTemplateVariables(row.value, environmentVariables)]));
+        } else if (workingDraft.bodyMode === 'raw') {
+          const raw = replaceTemplateVariables(workingDraft.rawBody, environmentVariables);
+          executionBody = workingDraft.rawBodyType === 'json' ? (parseJsonSafely(raw) ?? raw) : raw;
+        } else if (workingDraft.bodyMode === 'graphql') {
+          executionBody = { query: replaceTemplateVariables(workingDraft.graphqlQuery, environmentVariables), variables: workingDraft.graphqlVariables.trim() ? (parseJsonSafely(replaceTemplateVariables(workingDraft.graphqlVariables, environmentVariables)) ?? {}) : {} };
+        }
+        const result = await apiService.executeOperation(projectId, {
+          requestUrl: testDataUrl,
+          method: workingDraft.method,
+          headers: Object.fromEntries(headers.entries()),
+          body: executionBody,
+          timeoutMs: workingDraft.settings.timeoutMs,
+          useTestData: true,
+          operationId: selectedApiEndpoint.backendOperationId,
+          serviceId: selectedApiEndpoint.backendServiceId,
+        });
+        const startedAt = Date.now();
+        const responseState: ResponseState = {
+          status: result.response?.status ?? null,
+          statusText: result.response?.statusText || result.error?.message || 'Request failed',
+          durationMs: result.durationMs,
+          sizeBytes: result.response?.rawBody ? new Blob([result.response.rawBody]).size : 0,
+          headers: Object.entries(result.response?.headers || {}),
+          body: typeof result.response?.body === 'string' ? result.response.body : result.response?.body == null ? (result.error?.message ?? '') : JSON.stringify(result.response.body, null, 2),
+          isJson: typeof result.response?.body === 'object',
+          cookies: [], tests: [], startedAt, finishedAt: Date.now(), requestUrl: result.request.url, requestMethod: result.request.method,
+        };
+        const testResults = await runTestsOnResponse(workingDraft, responseState, environmentVariables);
+        setResponse({ ...responseState, tests: testResults });
+        const cachedKey = responseCacheKey(selection);
+        if (cachedKey) setResponseCache((current) => ({ ...current, [cachedKey]: { ...responseState, tests: testResults } }));
+        setHistory((current) => [makeHistoryEntry(workingDraft, responseState), ...current].slice(0, 20));
+        setActiveRequestLog(result.ok ? `${responseState.status} ${responseState.statusText}` : responseState.statusText);
+        setLoading(false);
+        return;
+      }
+
       if (workingDraft.bodyMode === 'form-data') {
         const body = new FormData();
         workingDraft.formDataRows.forEach((row) => {
@@ -2884,7 +3366,7 @@ export const ApiExecutionPage: React.FC = () => {
           requestUrl: urlWithParams,
           requestMethod: workingDraft.method,
         };
-        const testResults = runTestsOnResponse(workingDraft, responseState);
+        const testResults = await runTestsOnResponse(workingDraft, responseState, environmentVariables);
         setResponse({ ...responseState, tests: testResults });
         const cachedKey = responseCacheKey(selection);
         if (cachedKey) setResponseCache((current) => ({ ...current, [cachedKey]: { ...responseState, tests: testResults } }));
@@ -2951,7 +3433,7 @@ export const ApiExecutionPage: React.FC = () => {
         requestUrl: urlWithParams,
         requestMethod: workingDraft.method,
       };
-      const testResults = runTestsOnResponse(workingDraft, responseState);
+      const testResults = await runTestsOnResponse(workingDraft, responseState, environmentVariables);
       setResponse({ ...responseState, tests: testResults });
       const cachedKey = responseCacheKey(selection);
       if (cachedKey) setResponseCache((current) => ({ ...current, [cachedKey]: { ...responseState, tests: testResults } }));
@@ -2977,84 +3459,16 @@ export const ApiExecutionPage: React.FC = () => {
     }
   };
 
-  const openDataPreview = async (overrides = previewOverrides, testCaseVersionId = previewTestCaseVersionId) => {
-    if (!selectedApiEndpoint?.backendOperationId) { await executeRequest(); return; }
-    setDataPreviewLoading(true);
-    try {
-      const { data } = await apiAxios.post(`/api/projects/${projectId}/operations/${selectedApiEndpoint.backendOperationId}/data-preview`, { executionId: makeId('preview'), overrides, testCaseVersionId: testCaseVersionId.trim() || undefined });
-      setDataPreview(data.data); setDataPreviewOpen(true);
-    } catch { setActiveRequestLog('Data preview could not be loaded'); }
-    finally { setDataPreviewLoading(false); }
-  };
-
-  const savePreviewValue = async (item: any, scope: 'TEST_CASE' | 'OPERATION' | 'PROJECT') => {
-    if (!selectedApiEndpoint?.backendOperationId || item.sensitive) return;
-    const inputKey = `${item.input?.operationId}|${item.input?.location}|${item.input?.path}`;
-    const value = previewOverrides[inputKey] ?? (item.value === 'OMIT' || item.value === undefined ? '' : String(item.value));
-    const valueStrategy = previewSaveStrategies[inputKey] || 'FIXED';
-    const source = previewSaveSources[inputKey]?.trim();
-    const sourceReference = ['FIXED', 'MANUAL', 'CONTRACT_DEFAULT'].includes(valueStrategy)
-      ? { type: 'value', value }
-      : ['LINKED_RESPONSE', 'REUSE', 'DATASET', 'ENVIRONMENT'].includes(valueStrategy)
-        ? { type: valueStrategy.toLowerCase(), field: source || item.input?.path }
-        : valueStrategy === 'SECRET'
-          ? { type: 'secret', secretRef: source }
-          : null;
-    const rule = {
-      input: item.input,
-      semanticType: item.input?.semanticType || 'string',
-      required: Boolean(item.required),
-      valueStrategy,
-      changeScope: scope === 'PROJECT' ? 'PROJECT' : 'EACH_EXECUTION',
-      lifecycle: 'REUSABLE',
-      optionalFieldPolicy: item.value === 'OMIT' ? 'OMIT' : 'POPULATE',
-      sourceReference,
-      manualOverridePolicy: 'ALLOW',
-    };
-    try {
-      let savedTestCaseVersionId = previewTestCaseVersionId.trim();
-      if (scope === 'TEST_CASE') {
-        if (!previewTestCaseVersionId.trim()) { setPreviewSaveStatus('Enter an exact TestCase version ID before saving this override.'); return; }
-        const { data } = await apiAxios.post(`/api/projects/${projectId}/test-case-versions/${previewTestCaseVersionId.trim()}/data-overrides`, { input: item.input, value });
-        savedTestCaseVersionId = data.data.id;
-        setPreviewTestCaseVersionId(savedTestCaseVersionId);
-      } else if (scope === 'OPERATION') {
-        await apiAxios.post(`/api/projects/${projectId}/operations/${selectedApiEndpoint.backendOperationId}/field-data-rule`, rule);
-      } else {
-        await apiAxios.post(`/api/projects/${projectId}/project-data-defaults`, rule);
-      }
-      const nextOverrides = { ...previewOverrides }; delete nextOverrides[inputKey];
-      setPreviewOverrides(nextOverrides);
-      setPreviewSaveStatus(`Saved as ${scope === 'TEST_CASE' ? 'a new review-required TestCase version' : scope === 'OPERATION' ? 'an operation rule' : 'a project fallback'}.`);
-      await openDataPreview(nextOverrides, savedTestCaseVersionId);
-    } catch (error) {
-      setPreviewSaveStatus(error instanceof Error ? error.message : 'The override could not be saved.');
-    }
-  };
-
-  function runTestsOnResponse(currentDraft: RequestDraft, responseState: ResponseState): TestResult[] {
-    const results: TestResult[] = [];
-    const testContext = {
-      request: currentDraft,
-      response: responseState,
-      assert(condition: unknown, name: string) {
-        results.push({
-          name,
-          passed: Boolean(condition),
-          message: Boolean(condition) ? 'Passed' : 'Assertion failed',
-        });
-      },
-      test(name: string, fn: () => void) {
-        try {
-          fn();
-          results.push({ name, passed: true, message: 'Passed' });
-        } catch (error) {
-          results.push({ name, passed: false, message: error instanceof Error ? error.message : 'Test failed' });
-        }
-      },
-      console: { log: () => undefined },
-    };
-    const result = runUserScript(currentDraft.testScript, testContext);
+  async function runTestsOnResponse(currentDraft: RequestDraft, responseState: ResponseState, variables: Record<string, string>): Promise<TestResult[]> {
+    const result = await runSandboxedScript({
+      phase: 'test',
+      script: currentDraft.testScript,
+      request: { method: currentDraft.method, url: currentDraft.url, headers: requestHeadersToRecord(currentDraft.headers), body: payloadFromDraft(currentDraft) },
+      response: { status: responseState.status, statusText: responseState.statusText, headers: Object.fromEntries(responseState.headers), body: responseState.body },
+      variables,
+    });
+    setLastScriptOutput(result.logs);
+    const results: TestResult[] = result.assertions;
     if (!result.ok) {
       results.push({ name: 'Test script', passed: false, message: result.error || 'Test script failed' });
     }
@@ -3077,6 +3491,72 @@ export const ApiExecutionPage: React.FC = () => {
       strategy: defaultRuntimeStrategy(field, draft),
     });
   }, [draft, runtimeData, runtimeFields, runtimeSelectionKey]);
+  type ApiFieldSource = 'DYNAMIC' | 'STATIC' | 'DATASET' | 'ENVIRONMENT' | 'SECRET' | 'LINKED' | 'RUNTIME';
+  const [fieldRules, setFieldRules] = React.useState<any[]>([]);
+  const [selectedFieldKey, setSelectedFieldKey] = React.useState('');
+  const [fieldSource, setFieldSource] = React.useState<ApiFieldSource>('DYNAMIC');
+  const [fieldValue, setFieldValue] = React.useState('');
+  const [fieldReference, setFieldReference] = React.useState('');
+  const [fieldColumn, setFieldColumn] = React.useState('');
+  const [fieldSensitive, setFieldSensitive] = React.useState(false);
+  const [fieldScope, setFieldScope] = React.useState('EACH_EXECUTION');
+  const [datasetColumns, setDatasetColumns] = React.useState<any[]>([]);
+  const [runtimeVariables, setRuntimeVariables] = React.useState<any[]>([]);
+  const [fieldSaveMessage, setFieldSaveMessage] = React.useState('');
+  const classifiedFields = React.useMemo(() => {
+    const fields: Array<{ location: string; path: string; type: string }> = [];
+    draft.pathParams.filter((row) => row.key.trim()).forEach((row) => fields.push({ location: 'PATH', path: row.key.trim(), type: 'string' }));
+    draft.queryParams.filter((row) => row.key.trim()).forEach((row) => fields.push({ location: 'QUERY', path: row.key.trim(), type: 'string' }));
+    draft.headers.filter((row) => row.name.trim()).forEach((row) => fields.push({ location: row.name.trim().toLowerCase() === 'cookie' ? 'COOKIE' : 'HEADER', path: row.name.trim().toLowerCase() === 'cookie' ? (row.value.split('=')[0] || 'cookie') : row.name.trim(), type: 'string' }));
+    const body = payloadFromDraft(draft);
+    if (body && typeof body === 'object' && !Array.isArray(body)) flattenBodyFields(body).forEach((field) => fields.push({ location: 'BODY', path: field.path, type: field.type }));
+    return fields.filter((field, index, all) => all.findIndex((candidate) => candidate.location === field.location && candidate.path === field.path) === index);
+  }, [draft]);
+  const fieldRuleFor = (field: { location: string; path: string }) => fieldRules.find((rule) => rule.input?.location === field.location && rule.input?.path === field.path);
+  const selectedField = classifiedFields.find((field) => `${field.location}|${field.path}` === selectedFieldKey);
+  const selectedFieldRule = selectedField ? fieldRuleFor(selectedField) : undefined;
+  const environmentOptions = managedEnvironments.flatMap((environment) => Object.keys(environment.variables || {}).map((name) => ({ value: `${environment.id}|${name}`, label: `${environment.name} · ${name}` })));
+  const secretOptions = managedEnvironments.flatMap((environment) => Object.entries(environment.variables || {}).flatMap(([name, value]) => typeof value === 'object' && value && 'secretRef' in value ? [{ value: String((value as any).secretRef), label: `${environment.name} · ${name}` }] : []));
+  const linkedOptions = sharedApiOperations.filter((operation) => operation.id !== selectedApiEndpoint?.backendOperationId).flatMap((operation) => responsePaths(operation.sourceOperation?.responses || {}).slice(0, 20).map((path) => ({ value: `${operation.id}|${path}`, label: `${operation.method.toUpperCase()} ${operation.path} · ${path}` })));
+  React.useEffect(() => {
+    if (!selectedApiEndpoint?.backendOperationId) { setFieldRules([]); return; }
+    let cancelled = false;
+    void apiAxios.get(`/api/projects/${projectId}/field-data-rules`).then((response) => { if (!cancelled) setFieldRules((response.data.data || []).filter((rule: any) => rule.input?.operationId === selectedApiEndpoint.backendOperationId)); }).catch(() => { if (!cancelled) setFieldRules([]); });
+    return () => { cancelled = true; };
+  }, [projectId, selectedApiEndpoint?.backendOperationId]);
+  React.useEffect(() => {
+    if (!selectedField) return;
+    const rule = fieldRules.find((candidate) => candidate.input?.location === selectedField.location && candidate.input?.path === selectedField.path);
+    const strategy = rule?.valueStrategy;
+    setFieldSource(strategy === 'FIXED' || strategy === 'MANUAL' || strategy === 'CONTRACT_DEFAULT' ? 'STATIC' : strategy === 'DATASET' ? 'DATASET' : strategy === 'ENVIRONMENT' ? 'ENVIRONMENT' : strategy === 'SECRET' ? 'SECRET' : strategy === 'LINKED_RESPONSE' ? 'LINKED' : strategy === 'REUSE' ? 'RUNTIME' : 'DYNAMIC');
+    setFieldValue(rule?.sourceReference?.value == null ? '' : String(rule.sourceReference.value));
+    setFieldReference(rule?.valueStrategy === 'ENVIRONMENT' ? `${rule?.sourceReference?.environmentId || ''}|${rule?.sourceReference?.field || ''}` : rule?.valueStrategy === 'LINKED_RESPONSE' ? `${rule?.sourceReference?.operationId || ''}|${rule?.sourceReference?.field || '$.id'}` : rule?.sourceReference?.field || rule?.sourceReference?.datasetId || rule?.sourceReference?.secretRef || rule?.sourceReference?.variableId || '');
+    setFieldColumn(rule?.sourceReference?.field || '');
+    setFieldSensitive(rule?.valueStrategy === 'SECRET' || /(password|secret|token|api.?key|credential)/i.test(selectedField.path));
+    setFieldScope(rule?.changeScope || 'EACH_EXECUTION');
+  }, [selectedField, fieldRules]);
+  React.useEffect(() => {
+    if (fieldSource !== 'DATASET' || !fieldReference) { setDatasetColumns([]); return; }
+    void columnService.listColumns(projectId, fieldReference).then(setDatasetColumns).catch(() => setDatasetColumns([]));
+  }, [fieldReference, fieldSource, projectId]);
+  React.useEffect(() => {
+    void knowledgeService.listRuntimeVariables(projectId).then(setRuntimeVariables).catch(() => setRuntimeVariables([]));
+  }, [projectId]);
+  const saveFieldClassification = async () => {
+    if (!selectedField || !selectedApiEndpoint?.backendOperationId) return;
+    const strategyMap: Record<ApiFieldSource, string> = { DYNAMIC: 'GENERATE', STATIC: 'FIXED', DATASET: 'DATASET', ENVIRONMENT: 'ENVIRONMENT', SECRET: 'SECRET', LINKED: 'LINKED_RESPONSE', RUNTIME: 'REUSE' };
+    const sourceReference = fieldSource === 'STATIC' ? { type: 'static', value: fieldValue } : fieldSource === 'DATASET' ? { type: 'dataset', datasetId: fieldReference, field: fieldColumn } : fieldSource === 'SECRET' ? { type: 'secret', secretRef: fieldReference } : fieldSource === 'ENVIRONMENT' ? { type: 'environment', environmentId: fieldReference.split('|')[0], field: fieldReference.split('|')[1] || '' } : fieldSource === 'LINKED' ? { type: 'producer', operationId: fieldReference.split('|')[0], field: fieldReference.split('|')[1] || '$.id' } : fieldSource === 'RUNTIME' ? { type: 'runtime', variableId: fieldReference } : { type: 'generator', generator: fieldValue || selectedField.path };
+    const payload = { projectId, input: { operationId: selectedApiEndpoint.backendOperationId, serviceId: selectedApiEndpoint.backendServiceId, protocol: 'REST', location: selectedField.location, path: selectedField.path, operationLabel: `${draft.method} ${selectedApiEndpoint.path}` }, semanticType: fieldValue || selectedField.type, required: selectedFieldRule?.required ?? false, valueStrategy: strategyMap[fieldSource], changeScope: fieldScope, optionalFieldPolicy: 'POPULATE', sourceReference, status: 'ACCEPTED' };
+    try {
+      const sensitiveStatic = fieldSource === 'STATIC' && (fieldSensitive || /(password|secret|token|api.?key|credential)/i.test(selectedField.path));
+      if (sensitiveStatic) await apiAxios.post(`/api/projects/${projectId}/field-data-rules/secure-static`, { ...payload, ruleId: selectedFieldRule?.id, value: fieldValue });
+      else if (selectedFieldRule?.id) await apiAxios.patch(`/api/projects/${projectId}/field-data-rules/${selectedFieldRule.id}`, payload);
+      else await apiAxios.post(`/api/projects/${projectId}/field-data-rules`, payload);
+      const response = await apiAxios.get(`/api/projects/${projectId}/field-data-rules`);
+      setFieldRules((response.data.data || []).filter((rule: any) => rule.input?.operationId === selectedApiEndpoint.backendOperationId));
+      setFieldSaveMessage('Field Data rule saved.');
+    } catch { setFieldSaveMessage('Field Data rule could not be saved.'); }
+  };
   const updateRuntimeMapping = (field: string, patch: Partial<RuntimeDataMapping>) => {
     if (!runtimeSelectionKey) return;
     setRuntimeData((current) => {
@@ -3123,7 +3603,17 @@ export const ApiExecutionPage: React.FC = () => {
       <div className='relative mx-auto max-w-[1600px] px-4 pb-5 sm:px-6 lg:px-8' style={{ paddingTop: '24px' }}>
         <div className='mb-4 p-0'>
           <div className='relative z-50 flex justify-end'>
-            <div className='flex flex-wrap items-center justify-end gap-3'>
+            <div className='flex flex-nowrap items-center justify-end gap-3 overflow-x-auto scrollbar-none pb-1'>
+              {selectedEnvironment && (
+                <div className='mr-auto flex flex-nowrap items-center gap-2'>
+                  <div className='flex h-11 items-center rounded-lg border border-border bg-background/40 px-4 text-sm font-medium text-text'>
+                    Environment active
+                  </div>
+                  <div className='flex h-11 items-center rounded-lg border border-border bg-background/40 px-4 text-sm font-medium text-text'>
+                    {selectedEnvironment.name}
+                  </div>
+                </div>
+              )}
               <Button type='button' variant='outline' className='h-11 w-44 border-border bg-background/40 px-4 text-sm font-medium text-text' onClick={() => fileInputRef.current?.click()}>
                 <UploadCloud className='mr-2 h-4 w-4' />
                 Import API
@@ -3134,6 +3624,7 @@ export const ApiExecutionPage: React.FC = () => {
               </Button>
               <div className='relative z-50 w-44'>
                 <button
+                  ref={environmentMenuButtonRef}
                   type='button'
                   onClick={() => setEnvironmentMenuOpen((current) => !current)}
                   className='flex h-11 w-full items-center justify-between rounded-lg border border-violet-400/30 bg-violet-400/10 px-4 text-left text-sm font-medium text-primary outline-none transition-colors hover:bg-violet-400/15 focus:border-violet-300/60'
@@ -3145,8 +3636,13 @@ export const ApiExecutionPage: React.FC = () => {
                   <span className='truncate'>{selectedEnvironment?.name ?? (environmentToken ? 'Default environment' : 'No environment')}</span>
                   <ChevronDown className={`ml-2 h-4 w-4 shrink-0 transition-transform ${environmentMenuOpen ? 'rotate-180' : ''}`} />
                 </button>
-                {environmentMenuOpen && (
-                  <div className='absolute left-0 top-full z-[100] mt-1 w-full overflow-hidden rounded-lg border border-border bg-surface p-1 shadow-xl' role='listbox'>
+                {environmentMenuOpen && typeof document !== 'undefined' && createPortal(
+                  <div
+                    ref={environmentMenuRef}
+                    className='theme-select-menu fixed z-[100] max-h-60 overflow-auto rounded-lg border border-border p-1 shadow-xl'
+                    style={{ left: environmentMenuPosition.left, top: environmentMenuPosition.top, width: environmentMenuPosition.width }}
+                    role='listbox'
+                  >
                     <button
                       type='button'
                       role='option'
@@ -3155,7 +3651,7 @@ export const ApiExecutionPage: React.FC = () => {
                         setActiveEnvironmentId('');
                         setEnvironmentMenuOpen(false);
                       }}
-                      className={`block w-full rounded-md px-3 py-2 text-left text-sm transition-colors ${!activeEnvironmentId ? 'bg-background/60 text-primary' : 'text-text hover:bg-background/60'}`}
+                      className={`theme-select-option block w-full rounded-md px-3 py-2 text-left text-sm transition-colors ${!activeEnvironmentId ? 'bg-primary/15 text-primary' : 'text-text hover:bg-background'}`}
                     >
                       No environment
                     </button>
@@ -3169,12 +3665,13 @@ export const ApiExecutionPage: React.FC = () => {
                           void selectEnvironment(environment.id);
                           setEnvironmentMenuOpen(false);
                         }}
-                        className={`block w-full rounded-md px-3 py-2 text-left text-sm transition-colors ${activeEnvironmentId === environment.id ? 'bg-background/60 text-primary' : 'text-text hover:bg-background/60'}`}
+                        className={`theme-select-option block w-full rounded-md px-3 py-2 text-left text-sm transition-colors ${activeEnvironmentId === environment.id ? 'bg-primary/15 text-primary' : 'text-text hover:bg-background'}`}
                       >
                         {environment.name}
                       </button>
                     ))}
-                  </div>
+                  </div>,
+                  document.body,
                 )}
               </div>
               <Button type='button' variant='outline' className='h-11 border-border bg-background/40 px-4 text-sm font-medium text-text' onClick={() => setEnvironmentManagerOpen(true)}>
@@ -3197,22 +3694,16 @@ export const ApiExecutionPage: React.FC = () => {
             onChange={(event) => {
               const files = event.target.files;
               if (!files?.length) return;
+              setApiImportError('');
               setApiImportFiles(Array.from(files));
               event.target.value = '';
             }}
           />
 
-          {selectedEnvironment && (
-            <div className='mt-4 flex flex-wrap items-center gap-2'>
-              <Badge variant='outline' className='border-border bg-background/40 text-text'>Environment active</Badge>
-              <Badge variant='outline' className='border-border bg-background/40 text-text'>{selectedEnvironment.name}</Badge>
-              <span className='text-xs text-text-secondary'>{Object.keys(selectedEnvironment.variables).length} variables</span>
-            </div>
-          )}
         </div>
 
-        <div className='grid items-start gap-4 lg:grid-cols-[minmax(340px,0.3fr)_minmax(0,0.7fr)]'>
-          <Card className='flex min-h-0 flex-col overflow-hidden border-border bg-background/40 text-text shadow-2xl backdrop-blur-xl' style={{ height: explorerHeight ? `${explorerHeight}px` : 'calc(100vh - 180px)' }}>
+        <div className='grid items-start gap-4 lg:h-[calc(100vh-180px)] lg:items-stretch lg:grid-cols-[minmax(340px,0.3fr)_minmax(0,0.7fr)]'>
+          <Card className='flex min-h-0 flex-col overflow-hidden border-border bg-background/40 text-text shadow-2xl backdrop-blur-xl lg:h-full'>
             <CardHeader className='pb-4'>
               <div className='flex items-center justify-between'>
                 <CardTitle className='text-base text-text'>API Explorer</CardTitle>
@@ -3276,17 +3767,11 @@ export const ApiExecutionPage: React.FC = () => {
                                           <div className='truncate text-xs font-medium'>{endpoint.name}</div>
                                         </div>
                                       </button>
-                                      <button
-                                        type='button'
-                                        className='mr-2 rounded-lg p-1.5 text-text-secondary hover:bg-error/10 hover:text-error'
-                                        aria-label={`Delete ${endpoint.name}`}
-                                        onClick={(event) => {
-                                          event.stopPropagation();
-                                          setEndpointDeleteTarget({ collection, endpoint });
-                                        }}
-                                      >
-                                        <Trash2 className='h-3.5 w-3.5' />
-                                      </button>
+                                      <EndpointActionMenu
+                                        endpointName={endpoint.name}
+                                        onRename={() => openEndpointRename(collection, endpoint)}
+                                        onDelete={() => setEndpointDeleteTarget({ collection, endpoint })}
+                                      />
                                     </div>
                                   );
                                 })}
@@ -3440,8 +3925,8 @@ export const ApiExecutionPage: React.FC = () => {
             </CardContent>
           </Card>
 
-          <div className='space-y-4'>
-            <Card ref={requestWorkspaceRef} className='relative z-40 overflow-visible border-border bg-background/40 text-text shadow-2xl backdrop-blur-xl'>
+          <div className='flex min-h-0 flex-col gap-4 lg:h-full'>
+            <Card className='relative z-40 overflow-visible border-border bg-background/40 text-text shadow-2xl backdrop-blur-xl'>
               <CardHeader className='pb-3'>
                 <div className='flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between'>
                   <div className='min-w-0 flex-1'>
@@ -3511,7 +3996,7 @@ export const ApiExecutionPage: React.FC = () => {
                       <Save className='mr-2 h-4 w-4' />
                       Save
                     </Button>
-                    <Button type='button' onClick={() => void openDataPreview()} loading={loading || dataPreviewLoading}>
+                    <Button type='button' onClick={() => void executeRequest()} loading={loading} disabled={missingUrlVariables.length > 0} title={missingUrlVariables.length > 0 ? `Select an environment that provides: ${missingUrlVariables.join(', ')}` : undefined}>
                       <Send className='mr-2 h-4 w-4' />
                       Send
                     </Button>
@@ -3521,8 +4006,8 @@ export const ApiExecutionPage: React.FC = () => {
               <CardContent className='space-y-4'>
                 <div className='flex flex-wrap gap-2 rounded-2xl border border-border bg-surface p-2'>
                   {(['params', 'headers', 'authorization', 'body', 'scripts', 'tests', 'settings'] as const).map((tab) => (
+                    <React.Fragment key={tab}>
                     <button
-                      key={tab}
                       type='button'
                       onClick={() => setRequestTab(tab)}
                       className={`rounded-xl px-3 py-2 text-sm transition-colors ${
@@ -3531,11 +4016,33 @@ export const ApiExecutionPage: React.FC = () => {
                     >
                       {tab.charAt(0).toUpperCase() + tab.slice(1)}
                     </button>
+                    {tab === 'settings' && (
+                      <label className={`ml-1 flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium transition-colors ${useTestData ? 'border-primary/40 bg-primary/10 text-primary' : 'border-border text-text-secondary'}`} title={useTestData ? 'Configured Test Data rules will replace matching request values for this execution.' : 'The request will use the values currently in the editor.'}>
+                        <input type='checkbox' checked={useTestData} onChange={(event) => setUseTestData(event.target.checked)} aria-label='Use Test Data for this request' className='h-4 w-4 accent-primary' />
+                        Use Test Data
+                      </label>
+                    )}
+                    </React.Fragment>
                   ))}
                 </div>
-
                 {requestTab === 'params' && (
                   <div className='space-y-4'>
+                    <section className='rounded-2xl border border-primary/30 bg-primary/5 p-4'>
+                      <div className='flex flex-wrap items-center justify-between gap-2'>
+                        <div><h3 className='font-medium text-text'>Field Data classification</h3><p className='text-xs text-text-secondary'>Configure the normal execution source for this request field. Rules are shared with Test Data.</p></div>
+                        <Badge variant='outline'>{selectedApiEndpoint ? `${draft.method} ${selectedApiEndpoint.path}` : 'Manual request'}</Badge>
+                      </div>
+                      {classifiedFields.length === 0 ? <p className='mt-3 text-sm text-text-secondary'>Add a body, query, path, or header field to classify it.</p> : <div className='mt-3 grid gap-3 md:grid-cols-[minmax(0,1fr)_180px_minmax(0,1fr)_auto]'>
+                        <select value={selectedFieldKey} onChange={(event) => setSelectedFieldKey(event.target.value)} className='h-10 rounded-xl border border-border bg-background/80 px-3 text-sm text-text outline-none' aria-label='Select request field'>
+                          <option value=''>Select a request field</option>{classifiedFields.map((field) => <option key={`${field.location}|${field.path}`} value={`${field.location}|${field.path}`}>{field.path} · {field.location.toLowerCase()}</option>)}
+                        </select>
+                        {selectedField && <div className='rounded-xl border border-border bg-background/50 px-3 py-2 text-xs text-text-secondary'><span className='font-medium text-text'>{selectedFieldRule?.required ? 'REQUIRED' : 'OPTIONAL'}</span> · {selectedField.type}<br />{draft.method} {selectedApiEndpoint?.path || 'manual request'}</div>}
+                        {selectedField && <select value={fieldSource} onChange={(event) => setFieldSource(event.target.value as ApiFieldSource)} className='h-10 rounded-xl border border-border bg-background/80 px-3 text-sm text-text outline-none' aria-label='Field value source'><option value='DYNAMIC'>Dynamic</option><option value='STATIC'>Static</option><option value='DATASET'>Dataset</option><option value='ENVIRONMENT'>Environment</option><option value='SECRET'>Secret</option><option value='LINKED'>Linked</option><option value='RUNTIME'>Runtime</option></select>}
+                        {selectedField && <Button type='button' size='sm' onClick={() => void saveFieldClassification()}>Save</Button>}
+                      </div>}
+                      {selectedField && <div className='mt-3 flex flex-wrap items-center gap-2'>{fieldSource === 'DYNAMIC' && <><select value={fieldValue} onChange={(event) => setFieldValue(event.target.value)} className='h-9 rounded-lg border border-border bg-background/80 px-3 text-sm text-text outline-none'><option value=''>Choose generator</option><option value='email'>Email</option><option value='uuid'>UUID</option><option value='string'>String</option><option value='number'>Number</option><option value='boolean'>Boolean</option><option value='date'>Date</option><option value='datetime'>Date-time</option></select><select value={selectedFieldRule?.changeScope || 'EACH_EXECUTION'} className='h-9 rounded-lg border border-border bg-background/80 px-3 text-sm text-text outline-none' aria-label='Generation scope'><option value='EACH_REQUEST'>Per request</option><option value='EACH_EXECUTION'>Per execution</option><option value='TEST_CASE'>Per test case</option><option value='SUITE_RUN'>Per suite run</option></select></>}{fieldSource === 'DATASET' && <><select value={fieldReference} onChange={(event) => { setFieldReference(event.target.value); setFieldColumn(''); }} className='h-9 min-w-48 rounded-lg border border-border bg-background/80 px-3 text-sm text-text outline-none'><option value=''>Select dataset</option>{testDataDatasets.map((dataset) => <option key={dataset.id} value={dataset.id}>{dataset.name}</option>)}</select><select value={fieldColumn} onChange={(event) => setFieldColumn(event.target.value)} className='h-9 min-w-48 rounded-lg border border-border bg-background/80 px-3 text-sm text-text outline-none'><option value=''>Select field/column</option>{datasetColumns.map((column) => <option key={column.id || column.name} value={column.name}>{column.name}</option>)}</select></>}{fieldSource === 'ENVIRONMENT' && <select value={fieldReference} onChange={(event) => setFieldReference(event.target.value)} className='h-9 min-w-64 rounded-lg border border-border bg-background/80 px-3 text-sm text-text outline-none'><option value=''>Select environment variable</option>{environmentOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select>}{fieldSource === 'SECRET' && <select value={fieldReference} onChange={(event) => setFieldReference(event.target.value)} className='h-9 min-w-64 rounded-lg border border-border bg-background/80 px-3 text-sm text-text outline-none'><option value=''>Select secret reference</option>{secretOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select>}{fieldSource === 'LINKED' && <select value={fieldReference} onChange={(event) => setFieldReference(event.target.value)} className='h-9 min-w-64 rounded-lg border border-border bg-background/80 px-3 text-sm text-text outline-none'><option value=''>Select source operation/path</option>{linkedOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select>}{fieldSource === 'RUNTIME' && <select value={fieldReference} onChange={(event) => setFieldReference(event.target.value)} className='h-9 min-w-64 rounded-lg border border-border bg-background/80 px-3 text-sm text-text outline-none'><option value=''>Select runtime variable</option>{runtimeVariables.map((variable) => <option key={variable.id} value={variable.id}>{variable.name}</option>)}</select>}{fieldSource === 'STATIC' && <><input value={fieldValue} onChange={(event) => setFieldValue(event.target.value)} className='h-9 min-w-64 rounded-lg border border-border bg-background/80 px-3 text-sm text-text outline-none' placeholder='Fixed value' /><label className='flex items-center gap-2 text-xs text-text-secondary'><input type='checkbox' checked={fieldSensitive} onChange={(event) => setFieldSensitive(event.target.checked)} />Store as sensitive secret</label></>}{fieldSaveMessage && <span role='status' className='text-xs text-text-secondary'>{fieldSaveMessage}</span>}</div>}
+                      {selectedField && fieldSource === 'DYNAMIC' && <label className='mt-2 flex items-center gap-2 text-xs text-text-secondary'>Generation scope<select value={fieldScope} onChange={(event) => setFieldScope(event.target.value)} className='h-8 rounded-lg border border-border bg-background/80 px-2 text-xs text-text outline-none'><option value='EACH_REQUEST'>Per request</option><option value='EACH_EXECUTION'>Per execution</option><option value='TEST_CASE'>Per test case</option><option value='SUITE_RUN'>Per suite run</option></select></label>}
+                    </section>
                     <section className='rounded-2xl border border-border bg-surface p-3'>
                       <div className='mb-3 flex items-center justify-between'>
                         <h3 className='font-medium text-text'>Path Parameters</h3>
@@ -3615,10 +4122,20 @@ export const ApiExecutionPage: React.FC = () => {
 
                 {requestTab === 'authorization' && (
                   <section className='space-y-4 rounded-2xl border border-border bg-surface p-3'>
-                    <div className='flex items-center justify-between'>
-                      <h3 className='font-medium text-text'>Authorization</h3>
-                      <Shield className='h-4 w-4 text-text-secondary' />
-                    </div>
+                    <button
+                      type='button'
+                      className='flex w-full items-center justify-between rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary'
+                      onClick={() => setAuthorizationExpanded((expanded) => !expanded)}
+                      aria-expanded={authorizationExpanded}
+                    >
+                      <span className='font-medium text-text'>Authorization</span>
+                      <span className='flex items-center gap-2 text-text-secondary'>
+                        <Shield className='h-4 w-4' aria-hidden />
+                        {authorizationExpanded ? <ChevronDown className='h-4 w-4' aria-hidden /> : <ChevronRight className='h-4 w-4' aria-hidden />}
+                      </span>
+                    </button>
+                    {authorizationExpanded && (
+                      <>
                     <label className='block'>
                       <span className='mb-1.5 block text-sm font-medium text-text'>Auth type</span>
                       <select value={draft.auth.type} onChange={(e) => setDraft((current) => {
@@ -3638,20 +4155,31 @@ export const ApiExecutionPage: React.FC = () => {
                     </label>
                     <div className='flex items-center justify-between rounded-xl border border-border bg-background/40 px-3 py-2'>
                       <span className='text-sm text-text-secondary'>OAuth token</span>
-                      <Badge variant={oauthTokenState === 'Active' ? 'success' : oauthTokenState === 'Expired' ? 'destructive' : 'outline'} className={oauthTokenState === 'Missing token' ? 'border-border bg-background/40 text-text-secondary' : ''}>
+                      <Badge variant={oauthTokenState === 'Active' ? 'success' : oauthTokenState === 'Expired' ? 'destructive' : 'outline'} className={oauthTokenState !== 'Active' && oauthTokenState !== 'Expired' ? 'border-border bg-background/40 text-text-secondary' : ''}>
                         {oauthTokenState}
                       </Badge>
                     </div>
                     {draft.auth.type === 'bearer' && (
                       <div className='space-y-2'>
-                        <div className='group relative inline-flex max-w-full'>
+                        <div className='relative inline-flex max-w-full' onMouseEnter={() => setTokenPopoverOpen(true)} onMouseLeave={() => setTokenPopoverOpen(false)}>
+                          <button type='button' className='rounded-lg border border-dashed border-border bg-background/60 px-3 py-2 text-sm text-primary' onClick={() => setTokenPopoverOpen((open) => !open)} aria-expanded={tokenPopoverOpen}>
+                            {draft.auth.bearerToken || '{{accessToken}}'}
+                          </button>
+                          {tokenPopoverOpen && <div className='absolute left-0 top-full z-40 mt-2 w-[min(34rem,calc(100vw-3rem))] rounded-xl border border-border bg-surface p-3 shadow-2xl'>
+                            <label className='block text-xs font-medium text-text-secondary'>Token value</label>
+                            <input aria-label='Access token' value={pendingEnvironmentToken || environmentToken} onChange={(event) => setPendingEnvironmentToken(event.target.value)} className='mt-2 h-10 w-full rounded-lg border border-border bg-background px-3 text-sm text-text outline-none' placeholder='Paste token value' />
+                            <p className='mt-2 text-xs text-text-secondary'>Paste the token, then click the Save button to use it for all requests in this environment.</p>
+                          </div>}
+                        </div>
+                        <div className='hidden group relative inline-flex max-w-full'>
                           <span className='rounded-lg border border-dashed border-border bg-background/60 px-3 py-2 text-sm text-primary'>{draft.auth.bearerToken || '{{accessToken}}'}</span>
-                          <div className='pointer-events-none absolute left-0 top-full z-30 mt-2 w-[min(32rem,calc(100vw-3rem))] rounded-xl border border-border bg-surface p-3 opacity-0 shadow-2xl transition-opacity group-hover:pointer-events-auto group-hover:opacity-100'>
-                            <input aria-label='Resolved bearer token' value={environmentToken} onChange={(e) => updateEnvironmentToken(e.target.value)} className='h-10 w-full rounded-lg border border-border bg-background px-3 text-sm text-text outline-none' placeholder='Add token value' />
-                            <div className='mt-2 flex items-center justify-between text-xs text-text-secondary'><span>{activeEnvironment?.name || 'Environment'}</span><span>{environmentToken ? 'Resolved token' : 'Missing token'}</span></div>
+                          <div className='pointer-events-none absolute left-0 top-full z-30 mt-0 w-[min(32rem,calc(100vw-3rem))] rounded-xl border border-border bg-surface p-3 opacity-0 shadow-2xl transition-opacity group-hover:pointer-events-auto group-hover:opacity-100'>
+                            <input aria-label='Resolved bearer token' value={environmentToken} onChange={(e) => updateEnvironmentToken(e.target.value)} className='h-10 w-full rounded-lg border border-border bg-background px-3 text-sm text-text outline-none' placeholder={environmentTokenConfigured ? 'Token configured securely — paste to replace' : 'Add token value'} />
+                            {environmentTokenConfigured && !environmentToken && <p className='mt-2 text-xs font-medium text-emerald-200'>•••••••• Token configured securely</p>}
+                            <div className='mt-2 flex items-center justify-between text-xs text-text-secondary'><span>{activeEnvironment?.name || 'Environment'}</span><span>{environmentTokenConfigured ? (environmentToken ? 'Resolved token' : 'Token configured securely') : 'Missing token'}</span></div>
                           </div>
                         </div>
-                        {environmentToken && <p className='text-xs text-emerald-200'>Using the active environment token automatically.</p>}
+                        {environmentTokenConfigured && <p className='text-xs text-emerald-200'>Using the active environment token automatically.</p>}
                       </div>
                     )}
                     {draft.auth.type === 'basic' && (
@@ -3673,16 +4201,29 @@ export const ApiExecutionPage: React.FC = () => {
                     )}
                     {draft.auth.type === 'oauth2' && (
                       <div className='space-y-2'>
-                        <div className='group relative inline-flex max-w-full'>
+                        <div className='relative inline-flex max-w-full' onMouseEnter={() => setTokenPopoverOpen(true)} onMouseLeave={() => setTokenPopoverOpen(false)}>
+                          <button type='button' className='rounded-lg border border-dashed border-border bg-background/60 px-3 py-2 text-sm text-primary' onClick={() => setTokenPopoverOpen((open) => !open)} aria-expanded={tokenPopoverOpen}>
+                            {draft.auth.oauth2Token || '{{accessToken}}'}
+                          </button>
+                          {tokenPopoverOpen && <div className='absolute left-0 top-full z-40 mt-2 w-[min(34rem,calc(100vw-3rem))] rounded-xl border border-border bg-surface p-3 shadow-2xl'>
+                            <label className='block text-xs font-medium text-text-secondary'>Token value</label>
+                            <input aria-label='Access token' value={pendingEnvironmentToken || environmentToken} onChange={(event) => setPendingEnvironmentToken(event.target.value)} className='mt-2 h-10 w-full rounded-lg border border-border bg-background px-3 text-sm text-text outline-none' placeholder='Paste token value' />
+                            <p className='mt-2 text-xs text-text-secondary'>Paste the token, then click the Save button to use it for all requests in this environment.</p>
+                          </div>}
+                        </div>
+                        <div className='hidden group relative inline-flex max-w-full'>
                           <span className='rounded-lg border border-dashed border-border bg-background/60 px-3 py-2 text-sm text-primary'>{draft.auth.oauth2Token || '{{accessToken}}'}</span>
-                          <div className='pointer-events-none absolute left-0 top-full z-30 mt-2 w-[min(32rem,calc(100vw-3rem))] rounded-xl border border-border bg-surface p-3 opacity-0 shadow-2xl transition-opacity group-hover:pointer-events-auto group-hover:opacity-100'>
-                            <input aria-label='Resolved OAuth token' value={environmentToken} onChange={(e) => updateEnvironmentToken(e.target.value)} className='h-10 w-full rounded-lg border border-border bg-background px-3 text-sm text-text outline-none' placeholder='Add token value' />
-                            <div className='mt-2 flex items-center justify-between text-xs text-text-secondary'><span>{activeEnvironment?.name || 'Environment'}</span><span>{environmentToken ? 'Resolved token' : 'Missing token'}</span></div>
+                          <div className='pointer-events-none absolute left-0 top-full z-30 mt-0 w-[min(32rem,calc(100vw-3rem))] rounded-xl border border-border bg-surface p-3 opacity-0 shadow-2xl transition-opacity group-hover:pointer-events-auto group-hover:opacity-100'>
+                            <input aria-label='Resolved OAuth token' value={environmentToken} onChange={(e) => updateEnvironmentToken(e.target.value)} className='h-10 w-full rounded-lg border border-border bg-background px-3 text-sm text-text outline-none' placeholder={environmentTokenConfigured ? 'Token configured securely — paste to replace' : 'Add token value'} />
+                            {environmentTokenConfigured && !environmentToken && <p className='mt-2 text-xs font-medium text-emerald-200'>•••••••• Token configured securely</p>}
+                            <div className='mt-2 flex items-center justify-between text-xs text-text-secondary'><span>{activeEnvironment?.name || 'Environment'}</span><span>{environmentTokenConfigured ? (environmentToken ? 'Resolved token' : 'Token configured securely') : 'Missing token'}</span></div>
                           </div>
                         </div>
                         <input value={draft.auth.oauth2Scopes} onChange={(e) => setDraft((current) => ({ ...current, auth: { ...current.auth, oauth2Scopes: e.target.value } }))} className='h-10 w-full rounded-xl border border-border bg-background/80 px-3 text-sm text-text outline-none' placeholder='Scopes, space separated' />
-                        {environmentToken && !draft.auth.oauth2Token && <p className='text-xs text-emerald-200'>Using the active environment token automatically.</p>}
+                        {environmentTokenConfigured && !draft.auth.oauth2Token && <p className='text-xs text-emerald-200'>Using the active environment token automatically.</p>}
                       </div>
+                    )}
+                      </>
                     )}
                   </section>
                 )}
@@ -3709,7 +4250,13 @@ export const ApiExecutionPage: React.FC = () => {
                         <select value={draft.rawBodyType} onChange={(e) => setDraft((current) => ({ ...current, rawBodyType: e.target.value as RawBodyType }))} className='h-10 w-full rounded-xl border border-border bg-background/80 px-3 text-sm text-text outline-none'>
                           {RAW_BODY_TYPES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
                         </select>
-                        <textarea value={draft.rawBody} onChange={(e) => setDraft((current) => ({ ...current, rawBody: e.target.value }))} rows={12} className='w-full rounded-2xl border border-border bg-background/80 p-3 font-mono text-sm text-text outline-none' />
+                        <TemplateVariableEditor
+                          value={draft.rawBody}
+                          onChange={(rawBody) => setDraft((current) => ({ ...current, rawBody }))}
+                          variables={currentEnvironmentVariables}
+                          environmentName={activeEnvironment?.name}
+                          onSaveVariable={updateEnvironmentVariable}
+                        />
                       </div>
                     )}
                     {draft.bodyMode === 'form-data' && (
@@ -3772,6 +4319,7 @@ export const ApiExecutionPage: React.FC = () => {
                     <div className='rounded-2xl border border-border bg-background/40 p-3 text-sm text-text-secondary'>
                       <div className='mb-2 font-medium text-text'>Script output</div>
                       {lastScriptOutput.length > 0 ? lastScriptOutput.map((line, index) => <div key={index}>{line}</div>) : <p>No output yet.</p>}
+                      <p className='mt-2 text-xs'>Sandbox {SCRIPT_SANDBOX_VERSION}: use variables.get/set and helpers.setHeader/setQueryParam/setPathParam/setUrl/setBody. DOM, storage, network, and arbitrary JavaScript are blocked.</p>
                     </div>
                   </section>
                 )}
@@ -3860,8 +4408,8 @@ export const ApiExecutionPage: React.FC = () => {
               </CardContent>
             </Card>
 
-            <div className='space-y-4'>
-              <Card ref={responsePanelRef} className='relative z-10 border-border bg-background/40 text-text shadow-2xl backdrop-blur-xl'>
+            <div className='flex min-h-0 flex-1 flex-col gap-4'>
+              <Card className='relative z-10 flex min-h-0 flex-1 flex-col border-border bg-background/40 text-text shadow-2xl backdrop-blur-xl'>
                 <CardHeader className='pb-3'>
                   <div className='flex items-center justify-between gap-3'>
                     <div>
@@ -3882,7 +4430,7 @@ export const ApiExecutionPage: React.FC = () => {
                     </div>
                   </div>
                 </CardHeader>
-                <CardContent className='space-y-4'>
+                <CardContent className='min-h-0 flex-1 space-y-4 overflow-y-auto scrollbar-none'>
                   {responseTab === 'response' && (
                     <>
                       <div className='flex flex-wrap items-center justify-between gap-3'>
@@ -3985,7 +4533,7 @@ export const ApiExecutionPage: React.FC = () => {
               </Card>}
             </div>
 
-            <Card className='border-border bg-background/40 text-text shadow-2xl backdrop-blur-xl'>
+            {false && (<Card className='border-border bg-background/40 text-text shadow-2xl backdrop-blur-xl'>
               <CardHeader className='pb-3'>
                 <div className='flex flex-wrap items-center justify-between gap-3'>
                   <div>
@@ -4022,7 +4570,7 @@ export const ApiExecutionPage: React.FC = () => {
                     <div className='rounded-2xl border border-border bg-surface p-3'>
                       <div className='text-sm font-medium text-text'>Environment</div>
                       <div className='mt-1 text-xs text-text-secondary'>{activeEnvironment?.name || 'None selected'}</div>
-                      <div className='mt-2 text-xs text-text-secondary'>{activeEnvironment ? `${Object.keys(activeEnvironment.variables).length} variables` : 'Import an environment file to enable variable resolution.'}</div>
+                      <div className='mt-2 text-xs text-text-secondary'>{activeEnvironment ? `${Object.keys(activeEnvironment?.variables || {}).length} variables` : 'Import an environment file to enable variable resolution.'}</div>
                     </div>
                     <div className='rounded-2xl border border-border bg-surface p-3'>
                       <div className='text-sm font-medium text-text'>Utility actions</div>
@@ -4075,7 +4623,7 @@ export const ApiExecutionPage: React.FC = () => {
                       <div className='text-sm font-medium text-text'>Variables</div>
                       <div className='mt-3'>
                         {activeEnvironment ? (
-                          <JsonViewer data={activeEnvironment.variables} className='border-0 bg-transparent' />
+                          <JsonViewer data={activeEnvironment?.variables || {}} className='border-0 bg-transparent' />
                         ) : (
                           <p className='text-sm text-text-secondary'>No active environment selected.</p>
                         )}
@@ -4100,7 +4648,7 @@ export const ApiExecutionPage: React.FC = () => {
                     <div className='rounded-2xl border border-border bg-surface p-3'>
                       <div className='text-sm font-medium text-text'>OpenAPI / Postman source</div>
                       <pre className='mt-3 max-h-64 overflow-auto rounded-xl border border-border/60 bg-background/70 p-3 text-xs text-text whitespace-pre-wrap'>
-                        {selectedApiEndpoint ? stringifyJson(selectedApiEndpoint.raw) : 'Select an imported API endpoint to inspect its raw source.'}
+                        {selectedApiEndpoint ? stringifyJson(selectedApiEndpoint?.raw || {}) : 'Select an imported API endpoint to inspect its raw source.'}
                       </pre>
                     </div>
                   </div>
@@ -4125,7 +4673,7 @@ export const ApiExecutionPage: React.FC = () => {
                     <div className='rounded-2xl border border-border bg-surface p-3'>
                       <div className='text-sm font-medium text-text'>Reference viewer</div>
                       <div className='mt-3'>
-                        {selectedApiEndpoint?.raw ? <JsonViewer data={selectedApiEndpoint.raw} className='border-0 bg-transparent' /> : <p className='text-sm text-text-secondary'>Select an endpoint to inspect its documentation metadata.</p>}
+                        {selectedApiEndpoint?.raw ? <JsonViewer data={selectedApiEndpoint?.raw || {}} className='border-0 bg-transparent' /> : <p className='text-sm text-text-secondary'>Select an endpoint to inspect its documentation metadata.</p>}
                       </div>
                     </div>
                   </div>
@@ -4157,13 +4705,13 @@ export const ApiExecutionPage: React.FC = () => {
                   </div>
                 )}
               </CardContent>
-            </Card>
+            </Card>)}
           </div>
         </div>
       </div>
       {environmentManagerOpen && (
-        <div className='fixed inset-0 z-50 flex justify-end bg-background/80 backdrop-blur-sm' role='dialog' aria-modal='true' aria-label='Manage environments'>
-          <div className='flex h-full w-full max-w-2xl flex-col border-l border-border bg-surface p-5 text-text shadow-2xl'>
+        <div className='app-modal-backdrop fixed inset-0 z-50 flex justify-end bg-background/80 backdrop-blur-sm' role='dialog' aria-modal='true' aria-label='Manage environments'>
+          <div className='app-modal-panel environment-manager-drawer flex h-full w-full max-w-2xl flex-col border-l border-border p-5 text-text shadow-2xl'>
             <div className='flex items-start justify-between gap-4'>
               <div>
                 <h2 className='text-lg font-semibold'>Manage environments</h2>
@@ -4182,6 +4730,11 @@ export const ApiExecutionPage: React.FC = () => {
                 <UploadCloud className='mr-2 h-4 w-4' /> Import
               </Button>
             </div>
+            {environmentActionError && (
+              <p role='alert' className='mt-3 rounded-xl border border-error/30 bg-error/10 px-3 py-2 text-sm text-error'>
+                {environmentActionError}
+              </p>
+            )}
             <div className='mt-5 min-h-0 flex-1 space-y-3 overflow-y-auto pr-1'>
               {managedEnvironmentList.length > 0 ? managedEnvironmentList.map((environment) => (
                 <div key={environment.id} className={`rounded-2xl border p-4 ${activeEnvironmentId === environment.id ? 'border-violet-400/50 bg-violet-400/10' : 'border-border bg-background/40'}`}>
@@ -4258,6 +4811,32 @@ export const ApiExecutionPage: React.FC = () => {
         }}
       />
       <EntityDialog
+        open={Boolean(endpointRenameTarget)}
+        title='Rename endpoint'
+        description={endpointRenameTarget ? `Choose a new name for ${endpointRenameTarget.endpoint.name}.` : undefined}
+        submitLabel='Rename endpoint'
+        isLoading={endpointRenameBusy}
+        size='sm'
+        onClose={closeEndpointRename}
+        onSubmit={(event) => void renameImportedEndpoint(event)}
+      >
+        <label className='block text-sm font-medium text-text'>
+          Endpoint name
+          <input
+            autoFocus
+            value={endpointRenameValue}
+            onChange={(event) => setEndpointRenameValue(event.target.value)}
+            className='mt-2 h-10 w-full rounded-xl border border-border bg-background px-3 text-sm text-text outline-none transition placeholder:text-text-secondary focus:border-primary focus:ring-2 focus:ring-primary/20'
+            placeholder='Enter endpoint name'
+            aria-invalid={Boolean(endpointRenameError)}
+            disabled={endpointRenameBusy}
+          />
+        </label>
+        {endpointRenameError && <p role='alert' className='mt-2 text-sm text-error'>{endpointRenameError}</p>}
+      </EntityDialog>
+      {/* Individual API sends execute directly. Keep the preview implementation
+          out of the rendered workflow until a less disruptive UX is designed.
+      <EntityDialog
         open={dataPreviewOpen}
         title='Data Preview'
         description='Review the canonical execution data before sending. Sensitive values are always masked.'
@@ -4285,7 +4864,7 @@ export const ApiExecutionPage: React.FC = () => {
           {previewSaveStatus && <p className='text-xs text-text-secondary'>{previewSaveStatus}</p>}
           {dataPreview?.unresolvedRequired > 0 && <p className='text-sm text-error'>Required inputs are unresolved. Configure their Data Rules before sending.</p>}
         </div>
-      </EntityDialog>
+      </EntityDialog> */}
       <EntityDialog
         open={apiImportFiles.length > 0}
         title='Review API import'
@@ -4294,7 +4873,10 @@ export const ApiExecutionPage: React.FC = () => {
         isLoading={apiImportBusy}
         size='md'
         onClose={() => {
-          if (!apiImportBusy) setApiImportFiles([]);
+          if (!apiImportBusy) {
+            setApiImportError('');
+            setApiImportFiles([]);
+          }
         }}
         onSubmit={(event) => {
           event.preventDefault();
@@ -4302,6 +4884,7 @@ export const ApiExecutionPage: React.FC = () => {
         }}
       >
         <div className='space-y-2'>
+          {apiImportError && <p role='alert' className='rounded-xl border border-error/30 bg-error/10 px-3 py-2 text-sm text-error'>{apiImportError}</p>}
           <p className='text-xs font-medium uppercase tracking-wide text-text-secondary'>
             {apiImportFiles.length} file{apiImportFiles.length === 1 ? '' : 's'} selected
           </p>
@@ -4315,7 +4898,7 @@ export const ApiExecutionPage: React.FC = () => {
           </div>
         </div>
       </EntityDialog>
-      <ImportEnvironmentModal open={environmentImportOpen} onClose={() => setEnvironmentImportOpen(false)} onImport={(data) => void handleEnvironmentImport(data)} isImporting={environmentActionBusy} />
+      <ImportEnvironmentModal open={environmentImportOpen} onClose={() => { setEnvironmentActionError(''); setEnvironmentImportOpen(false); }} onImport={(data) => void handleEnvironmentImport(data)} isImporting={environmentActionBusy} importError={environmentActionError} />
     </div>
   );
 };

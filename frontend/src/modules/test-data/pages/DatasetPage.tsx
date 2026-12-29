@@ -1,5 +1,5 @@
 // Test Data Library - Production Quality UI
-import React, { Suspense, useCallback, useMemo } from 'react';
+import React, { Suspense, useCallback } from 'react';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '../../../components/ui/Card';
 import { Button } from '../../../components/ui/Button';
 import { Badge } from '../../../components/ui/Badge';
@@ -43,6 +43,8 @@ const RelationshipDialog = React.lazy(() => import('../components/RelationshipDi
 import type { DatasetDialogData } from '../components/DatasetDialog';
 import type { ColumnProfileData } from '../components/ColumnProfileDialog';
 import type { ColumnSuggestion } from '../services/columnService';
+import { RowEditor } from '../components/RowEditor';
+import { columnService } from '../services/columnService';
 import { rowService } from '../services/rowService';
 import { relationshipService } from '../services/relationshipService';
 import { Check, X as XIcon, ArrowUp, ArrowDown, Plus as PlusIcon, Upload, FileSpreadsheet, FileJson } from 'lucide-react';
@@ -181,13 +183,12 @@ interface Dataset {
 type ViewMode = 'card' | 'table';
 type TestDataSection = 'primary' | 'datasets' | 'scenarios' | 'bindings' | 'reservations' | 'mappings' | 'relationships' | 'providers' | 'datasources' | 'generators';
 
-const CATEGORY_OPTIONS = ['General', 'Customer', 'Product', 'Order', 'Payment', 'User', 'Custom'];
 
 const SECTION_CHIPS: {
   id: TestDataSection;
   label: string;
   icon: typeof Database;
-  comingSoon?: boolean;
+
 }[] = [
   { id: 'datasets', label: 'Datasets', icon: Database },
   { id: 'scenarios', label: 'Scenarios', icon: FlaskConical },
@@ -196,8 +197,8 @@ const SECTION_CHIPS: {
   { id: 'mappings', label: 'Mappings', icon: Link2 },
   { id: 'relationships', label: 'Relationships', icon: Network },
   { id: 'providers', label: 'Providers', icon: Sparkles },
-  { id: 'datasources', label: 'Data Sources', icon: Globe, comingSoon: true },
-  { id: 'generators', label: 'Generators', icon: Zap, comingSoon: true },
+  { id: 'datasources', label: 'Data Sources', icon: Globe },
+  { id: 'generators', label: 'Generators', icon: Zap },
 ];
 
 interface TestDataLibraryPageProps {
@@ -210,7 +211,6 @@ export const TestDataLibraryPage: React.FC<TestDataLibraryPageProps> = ({ projec
   const storeProjectId = projectStore((s) => s.selectedProjectId);
   const resolvedProjectId = propProjectId ?? routeProjectId ?? storeProjectId ?? '';
   const [search, setSearch] = React.useState('');
-  const [categoryFilter, setCategoryFilter] = React.useState<string>('All');
   const [viewMode, setViewMode] = React.useState<ViewMode>('card');
   const [activeSection, setActiveSection] = React.useState<TestDataSection>('primary');
   const [editOpen, setEditOpen] = React.useState(false);
@@ -298,7 +298,7 @@ export const TestDataLibraryPage: React.FC<TestDataLibraryPageProps> = ({ projec
             description: d.description || '',
             category: d.category || 'General',
             rows: d.rowCount ?? 0,
-            columns: 0,
+            columns: d.columnCount ?? 0,
             relationships: 0,
             lastUpdated: new Date(d.updatedAt).toLocaleString(),
             created: new Date(d.createdAt).toLocaleString(),
@@ -326,6 +326,10 @@ export const TestDataLibraryPage: React.FC<TestDataLibraryPageProps> = ({ projec
       mappings: 'mappings',
       relationships: 'relationships',
       providers: 'providers',
+      scenarios: 'scenarios',
+      bindings: 'bindings',
+      reservations: 'reservations',
+      datasources: 'datasources',
       generators: 'generators',
     };
     const next = segmentToSection[segment];
@@ -338,60 +342,66 @@ export const TestDataLibraryPage: React.FC<TestDataLibraryPageProps> = ({ projec
     const term = search.trim().toLowerCase();
     return datasets.filter((dataset) => {
       const matchesSearch = dataset.name.toLowerCase().includes(term) || dataset.description.toLowerCase().includes(term);
-      const matchesCategory = categoryFilter === 'All' || dataset.category === categoryFilter;
-      return matchesSearch && matchesCategory;
+      return matchesSearch;
     });
-  }, [search, categoryFilter, datasets]);
+  }, [search, datasets]);
 
-  const handleCreate = (data: DatasetDialogData) => {
-    const newDataset: Dataset = {
-      id: Date.now().toString(),
-      projectId: resolvedProjectId,
-      name: data.name,
-      description: data.description,
-      category: data.category,
-      rows: 0,
-      columns: 0,
-      relationships: 0,
-      lastUpdated: 'Just now',
-      created: new Date().toISOString().split('T')[0],
-      usedBy: { requirements: 0, suites: 0, apis: 0, knowledge: 0 },
-    };
-    setDatasets([...datasets, newDataset]);
-    setEditOpen(false);
-    setToastMessage('Dataset created successfully');
-    setToastOpen(true);
+  const totalDatasetPages = Math.max(1, Math.ceil(filteredDatasets.length / pageSize));
+  const datasetPage = Math.min(currentPage, totalDatasetPages);
+  const pagedDatasets = React.useMemo(
+    () => filteredDatasets.slice((datasetPage - 1) * pageSize, datasetPage * pageSize),
+    [filteredDatasets, datasetPage, pageSize]
+  );
+  React.useEffect(() => { setCurrentPage(1); }, [search, pageSize]);
+  React.useEffect(() => { if (currentPage > totalDatasetPages) setCurrentPage(totalDatasetPages); }, [currentPage, totalDatasetPages]);
+
+  const editorColumns = useColumns(detailsOpen && activeTab === 'Data' ? resolvedProjectId : undefined, selectedDataset?.id);
+
+  const mutateDataset = async (operation: () => Promise<unknown>, message: string) => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
+    try {
+      await operation();
+      setEditOpen(false);
+      setDeleteOpen(false);
+      setSelectedDataset(null);
+      await reloadDatasets();
+      showToast(message);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Dataset operation failed', 'error');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleUpdate = (data: DatasetDialogData) => {
-    if (!selectedDataset) return;
-    setDatasets(datasets.map((d) => (d.id === selectedDataset.id ? { ...d, ...data, lastUpdated: 'Just now' } : d)));
-    setEditOpen(false);
-    setToastMessage('Dataset updated successfully');
-    setToastOpen(true);
-  };
+  const handleCreate = (data: DatasetDialogData) =>
+    mutateDataset(() => datasetService.createDataset(resolvedProjectId, data), 'Dataset created successfully');
 
-  const handleDelete = () => {
-    if (!selectedDataset) return;
-    setDatasets(datasets.filter((d) => d.id !== selectedDataset.id));
-    setDeleteOpen(false);
-    setToastMessage('Dataset deleted successfully');
-    setToastOpen(true);
-  };
+  const handleUpdate = (data: DatasetDialogData) => selectedDataset &&
+    mutateDataset(() => datasetService.updateDataset(resolvedProjectId, selectedDataset.id, data), 'Dataset updated successfully');
 
-  const handleDuplicate = useCallback((dataset: Dataset) => {
-    const duplicate: Dataset = {
-      ...dataset,
-      id: Date.now().toString(),
-      projectId: dataset.projectId,
-      name: `${dataset.name} Copy`,
-      lastUpdated: 'Just now',
-      usedBy: { requirements: 0, suites: 0, apis: 0, knowledge: 0 },
-    };
-    setDatasets((current) => [...current, duplicate]);
-    setToastMessage('Dataset duplicated successfully');
-    setToastOpen(true);
-  }, []);
+  const handleDelete = () => !selectedDataset ? undefined :
+    mutateDataset(() => datasetService.deleteDataset(resolvedProjectId, selectedDataset.id), 'Dataset deleted successfully');
+
+  const handleDuplicate = (dataset: Dataset) => mutateDataset(async () => {
+    const project = resolvedProjectId;
+    const [columns, rows] = await Promise.all([
+      columnService.listColumns(project, dataset.id), rowService.listRows(project, dataset.id),
+    ]);
+    const copy = await datasetService.createDataset(project, {
+      name: dataset.name + ' Copy', description: dataset.description, category: dataset.category,
+    });
+    try {
+      for (const column of columns) {
+        const { name, displayName, dataType, required, unique, nullable, description } = column;
+        await columnService.createColumn(project, { datasetId: copy.id, name, displayName, dataType, required, unique, nullable, description });
+      }
+      for (const row of rows) await rowService.createRow(project, { projectId: project, datasetId: copy.id, values: row.values });
+    } catch {
+      await reloadDatasets();
+      throw new Error('Copy incomplete. Review the partial dataset before retrying.');
+    }
+  }, 'Dataset structure and rows copied');
 
   const openDatasetDetails = useCallback((dataset: Dataset) => {
     setSelectedDataset(dataset);
@@ -559,6 +569,7 @@ export const TestDataLibraryPage: React.FC<TestDataLibraryPageProps> = ({ projec
     if (!resolvedProjectId) return;
     try {
       const data = await datasetService.listDatasets(resolvedProjectId);
+      setDatasetsError(null);
       setDatasets(
         data.map((d) => ({
           id: d.id,
@@ -567,7 +578,7 @@ export const TestDataLibraryPage: React.FC<TestDataLibraryPageProps> = ({ projec
           description: d.description || '',
           category: d.category || 'General',
           rows: d.rowCount ?? 0,
-          columns: 0,
+          columns: d.columnCount ?? 0,
           relationships: 0,
           lastUpdated: new Date(d.updatedAt).toLocaleString(),
           created: new Date(d.createdAt).toLocaleString(),
@@ -575,6 +586,7 @@ export const TestDataLibraryPage: React.FC<TestDataLibraryPageProps> = ({ projec
         })),
       );
     } catch (err) {
+      setDatasetsError('Failed to reload datasets.');
       logger.error('Failed to reload datasets', err);
     }
   }, [resolvedProjectId]);
@@ -655,17 +667,9 @@ export const TestDataLibraryPage: React.FC<TestDataLibraryPageProps> = ({ projec
     return 'Import';
   };
 
-  // Navigation Items — section chips rendered in main layout
-  const handlers = useMemo(() => ({
-    onView: (dataset: Dataset) => openDatasetDetails(dataset),
-    onEdit: (dataset: Dataset) => { setSelectedDataset(dataset); setEditOpen(true); },
-    onDuplicate: (dataset: Dataset) => handleDuplicate(dataset),
-    onDelete: (dataset: Dataset) => { setSelectedDataset(dataset); setDeleteOpen(true); },
-  }), [openDatasetDetails, handleDuplicate]);
-
   if (!resolvedProjectId) {
     return (
-      <div className="mx-auto max-w-7xl px-6 py-16 text-center text-text-secondary">
+      <div className="w-full px-4 py-16 text-center text-text-secondary sm:px-6 lg:px-8">
         Open a project from the Projects page to manage test data.
       </div>
     );
@@ -673,44 +677,24 @@ export const TestDataLibraryPage: React.FC<TestDataLibraryPageProps> = ({ projec
 
   return (
     <div className='min-h-screen'>
-      <div className='mx-auto max-w-7xl px-6 py-8'>
-        <div className='mb-6 flex flex-wrap items-start justify-between gap-4'>
-          <div>
-            <h1 className='text-2xl font-bold text-text'>Test data</h1>
-            <p className='mt-1 max-w-2xl text-sm text-text-secondary'>
-              Control how TestForge supplies request data automatically when your APIs run.
-            </p>
-          </div>
-          <div className='flex flex-wrap items-center gap-2'>
-            <Button variant='outline' loading={reanalyzeBusy} onClick={async () => { setReanalyzeBusy(true); try { const response = await apiAxios.post(`/api/projects/${resolvedProjectId}/field-data-analysis/reanalyze`); const result = response.data.data || {}; setReanalyzeMessage(`${result.newInputs || 0} new inputs and ${result.reviewRequiredChanges || 0} changes need attention.`); setAnalysisRefresh((current) => current + 1); } catch { setReanalyzeMessage('Contract analysis could not be completed.'); } finally { setReanalyzeBusy(false); } }}>Re-analyze</Button>
-          {activeSection === 'datasets' && (
-            <div className='flex flex-wrap items-center gap-2'>
-              <Button
-                variant='outline'
-                onClick={() => {
-                  const defaultId = selectedDataset?.id ?? datasets[0]?.id ?? '';
-                  setImportTargetDatasetId(defaultId);
-                  setImportDatasetMode(datasets.length > 0 ? 'existing' : 'new');
-                  setImportWizardOpen(true);
-                }}
-              >
-                <Upload className='mr-2 h-4 w-4' />
-                Import Dataset
-              </Button>
-              <Button onClick={() => { setSelectedDataset(null); setEditOpen(true); }}>
-                <Plus className='mr-2 h-4 w-4' />
-                New Dataset
-              </Button>
-            </div>
-          )}
-          </div>
-        </div>
+      <div className='w-full px-4 py-8 sm:px-6 lg:px-8'>
         {reanalyzeMessage && <p role='status' className='mb-4 text-sm text-text-secondary'>{reanalyzeMessage}</p>}
         <div className='mb-6'>
+          <nav aria-label='Test data sections' className='mb-3 flex flex-wrap gap-2'>
+            {SECTION_CHIPS.map(({ id, label, icon: Icon }) => (
+              <Button key={id} size='sm' variant={activeSection === id ? 'default' : 'outline'}
+                aria-pressed={activeSection === id} onClick={() => setActiveSection(id)}>
+                <Icon className='mr-2 h-4 w-4' />{label}
+              </Button>
+            ))}
+          </nav>
+          {activeSection === 'generators' && <p className='mb-2 text-sm'>Select a dynamic field to edit its generator. Use All to assign a generator to another input.</p>}
+          {activeSection === 'datasources' && <p className='mb-2 text-sm'>Choose an input to configure its value source or filter by source below.</p>}
           <ExecutionDataWorkspace
             projectId={resolvedProjectId}
             onDatasets={() => setActiveSection('datasets')}
             onViewChange={(view) => setActiveSection(view)}
+            initialTab={activeSection === 'generators' ? 'DYNAMIC' : activeSection === 'datasources' ? 'all' : undefined}
             refreshToken={analysisRefresh}
           />
         </div>
@@ -737,43 +721,30 @@ export const TestDataLibraryPage: React.FC<TestDataLibraryPageProps> = ({ projec
 
           {activeSection === 'mappings' && <MappingPage embedded />}
 
-          {(activeSection === 'datasources' || activeSection === 'generators') && (
-            <div className='flex flex-col items-center justify-center py-20'>
-              <div className='mb-4 rounded-full bg-primary/10 p-6'>
-                {activeSection === 'datasources' && <Globe className='h-12 w-12 text-primary' />}
-                {activeSection === 'generators' && <Zap className='h-12 w-12 text-primary' />}
-              </div>
-              <h3 className='mb-2 text-2xl font-bold text-text'>Coming Soon</h3>
-              <p className='mb-6 max-w-md text-center text-sm text-text-secondary'>
-                {activeSection === 'datasources' &&
-                  'Manage where execution data comes from. Configure datasets, environment variables, runtime responses, and AI-generated data sources.'}
-                {activeSection === 'generators' && 'Reusable value generators for creating realistic test data on the fly.'}
-              </p>
-              <Badge variant='outline' className='text-xs'>
-                Available in next release
-              </Badge>
-            </div>
-          )}
-
           {activeSection === 'datasets' && (
             <>
               <div className='mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between'>
                 <div className='flex flex-1 items-center gap-3'>
-                  <SearchBar value={search} onChange={setSearch} placeholder='Search datasets...' className='sm:w-80' />
-                  <div className='flex flex-wrap gap-2'>
-                    {['All', ...CATEGORY_OPTIONS].map((category) => (
-                      <Button
-                        key={category}
-                        variant={categoryFilter === category ? 'default' : 'outline'}
-                        size='sm'
-                        onClick={() => setCategoryFilter(category)}
-                      >
-                        {category}
-                      </Button>
-                    ))}
-                  </div>
+                  <SearchBar value={search} onChange={setSearch} placeholder='Search datasets...' className='w-full sm:w-[40rem]' />
                 </div>
                 <div className='flex items-center gap-2'>
+                  <Button variant='outline' loading={reanalyzeBusy} onClick={async () => { setReanalyzeBusy(true); try { const response = await apiAxios.post(`/api/projects/${resolvedProjectId}/field-data-analysis/reanalyze`); const result = response.data.data || {}; setReanalyzeMessage(`${result.newInputs || 0} new inputs and ${result.reviewRequiredChanges || 0} changes need attention.`); setAnalysisRefresh((current) => current + 1); } catch { setReanalyzeMessage('Contract analysis could not be completed.'); } finally { setReanalyzeBusy(false); } }}>Re-analyze</Button>
+                  <Button
+                    variant='outline'
+                    onClick={() => {
+                      const defaultId = selectedDataset?.id ?? datasets[0]?.id ?? '';
+                      setImportTargetDatasetId(defaultId);
+                      setImportDatasetMode(datasets.length > 0 ? 'existing' : 'new');
+                      setImportWizardOpen(true);
+                    }}
+                  >
+                    <Upload className='mr-2 h-4 w-4' />
+                    Import Dataset
+                  </Button>
+                  <Button onClick={() => { setSelectedDataset(null); setEditOpen(true); }}>
+                    <Plus className='mr-2 h-4 w-4' />
+                    New Dataset
+                  </Button>
                   <Button
                     variant={viewMode === 'card' ? 'default' : 'outline'}
                     size='sm'
@@ -792,19 +763,21 @@ export const TestDataLibraryPage: React.FC<TestDataLibraryPageProps> = ({ projec
               </div>
 
               {/* Empty State */}
-              {filteredDatasets.length === 0 && (
+              {isLoadingDatasets && <p role='status'>Loading datasets...</p>}
+              {datasetsError && <p role='alert'>{datasetsError} <Button onClick={() => void reloadDatasets()}>Retry</Button></p>}
+              {!isLoadingDatasets && !datasetsError && filteredDatasets.length === 0 && (
                 <EmptyState
                   icon={<Database className='h-12 w-12' />}
                   title='No datasets yet'
                   description='Most API tests use generated payloads from your contract. Add a dataset when you need reusable rows (e.g. login users).'
-                  action={{ label: 'Create dataset', onClick: () => setEditOpen(true) }}
+                  action={{ label: 'Create dataset', onClick: () => { setSelectedDataset(null); setEditOpen(true); } }}
                 />
               )}
 
               {/* Card View */}
               {viewMode === 'card' && filteredDatasets.length > 0 && (
                 <div className='grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3'>
-                  {filteredDatasets.map((dataset) => (
+                  {pagedDatasets.map((dataset) => (
                     <Card key={dataset.id} className='transition-shadow hover:shadow-lg'>
                       <CardHeader>
                         <div className='flex items-start justify-between'>
@@ -857,10 +830,10 @@ export const TestDataLibraryPage: React.FC<TestDataLibraryPageProps> = ({ projec
                               <Edit className='mr-1 h-3 w-3' />
                               Edit
                             </Button>
-                            <Button variant='ghost' size='sm' onClick={() => handleDuplicate(dataset)}>
+                            <Button variant='ghost' size='sm' aria-label={'Duplicate ' + dataset.name} onClick={() => handleDuplicate(dataset)}>
                               <Copy className='h-3 w-3' />
                             </Button>
-                            <Button variant='ghost' size='sm' onClick={() => { setSelectedDataset(dataset); setDeleteOpen(true); }}>
+                            <Button variant='ghost' size='sm' aria-label={'Delete ' + dataset.name} onClick={() => { setSelectedDataset(dataset); setDeleteOpen(true); }}>
                               <Trash2 className='h-3 w-3' />
                             </Button>
                           </div>
@@ -875,7 +848,7 @@ export const TestDataLibraryPage: React.FC<TestDataLibraryPageProps> = ({ projec
               {viewMode === 'table' && filteredDatasets.length > 0 && (
                 <Card>
                   <VirtualizedTable
-                    data={filteredDatasets}
+                    data={pagedDatasets}
                     columns={[
                       { key: 'name', header: 'Name', render: (row: any) => <span className='font-medium'>{row.name}</span> },
                       { key: 'category', header: 'Category', render: (row: any) => getCategoryBadge(row.category) },
@@ -904,29 +877,27 @@ export const TestDataLibraryPage: React.FC<TestDataLibraryPageProps> = ({ projec
                         ),
                       },
                     ]}
-                    totalCount={filteredDatasets.length}
+                    totalCount={pagedDatasets.length}
                     rowHeight={56}
                     overscan={5}
                   />
-                  <Pagination
-                    page={currentPage}
-                    totalPages={Math.max(1, Math.ceil(filteredDatasets.length / pageSize))}
-                    pageSize={pageSize}
-                    totalItems={filteredDatasets.length}
-                    onPageChange={setCurrentPage}
-                    onPageSizeChange={setPageSize}
-                  />
+
                 </Card>
+              )}
+
+              {filteredDatasets.length > 0 && (
+                <Pagination page={datasetPage} totalPages={totalDatasetPages} pageSize={pageSize}
+                  totalItems={filteredDatasets.length} onPageChange={setCurrentPage} onPageSizeChange={setPageSize} />
               )}
 
               {/* Dataset Details Panel */}
               {detailsOpen && selectedDataset && (
-                <div className='fixed inset-0 z-50 flex'>
-                  <div className='flex-1 bg-black/50' onClick={() => setDetailsOpen(false)} />
-                  <div className='w-2/3 max-w-3xl border-l border-border bg-background p-8 overflow-auto'>
+                 <div className='app-modal-backdrop fixed inset-0 z-50 flex'>
+                  <div className='flex-1 bg-black/50' onClick={() => { setDetailsOpen(false); void reloadDatasets(); }} />
+                  <div className='app-modal-panel w-2/3 max-w-3xl border-l border-border p-8 overflow-auto'>
                     <div className='mb-6 flex items-center justify-between'>
                       <h2 className='text-2xl font-bold text-text'>{selectedDataset.name}</h2>
-                      <Button variant='ghost' size='sm' onClick={() => setDetailsOpen(false)}>
+                      <Button variant='ghost' size='sm' onClick={() => { setDetailsOpen(false); void reloadDatasets(); }}>
                         ✕
                       </Button>
                     </div>
@@ -1054,33 +1025,23 @@ export const TestDataLibraryPage: React.FC<TestDataLibraryPageProps> = ({ projec
 
                     {/* Data Tab - Spreadsheet Row Editor */}
                     {activeTab === 'Data' && (
-                      <Card>
-                        <CardContent className='flex flex-col items-center justify-center py-12'>
-                          <Database className='mb-4 h-12 w-12 text-text-secondary' />
-                          <p className='mb-2 text-sm font-medium text-text'>Data editor coming soon</p>
-                          <p className='text-xs text-text-secondary'>Connect to backend API to enable spreadsheet editing.</p>
-                        </CardContent>
-                      </Card>
+                      editorColumns.isLoading ? <p>Loading columns...</p> :
+                      editorColumns.error ? <p role='alert'>Could not load columns.</p> :
+                      !editorColumns.columns.length ? <Button onClick={() => setActiveTab('Structure')}>Add columns in Structure</Button> :
+                      <RowEditor key={selectedDataset.id} projectId={resolvedProjectId} datasetId={selectedDataset.id}
+                        columns={editorColumns.columns} setToastMessage={setToastMessage} setToastOpen={setToastOpen} />
                     )}
-
-                    {/* Other Tabs - Empty States */}
-                    {['Relationships', 'Mappings'].includes(activeTab) && (
-                      <Card>
-                        <CardContent className='flex flex-col items-center justify-center py-12'>
-                          <Database className='mb-4 h-12 w-12 text-text-secondary' />
-                          <p className='mb-2 text-sm font-medium text-text'>This feature will be available in the next implementation.</p>
-                          <p className='text-xs text-text-secondary'>Check back soon for updates.</p>
-                        </CardContent>
-                      </Card>
-                    )}
+                    {activeTab === 'Relationships' && <RelationshipsSection datasets={datasets} projectId={resolvedProjectId}
+                      setToastMessage={setToastMessage} setToastOpen={setToastOpen} />}
+                    {activeTab === 'Mappings' && <MappingPage embedded />}
                   </div>
                 </div>
               )}
 
               {/* Import Wizard Modal */}
               {importWizardOpen && (
-                <div className='fixed inset-0 z-50 flex items-center justify-center bg-black/50'>
-                  <Card className='w-full max-w-3xl max-h-[90vh] overflow-hidden'>
+                 <div className='app-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/50'>
+                   <Card className='app-modal-panel w-full max-w-3xl max-h-[90vh] overflow-hidden'>
                     <CardHeader>
                       <div className='flex items-center justify-between'>
                         <div>
@@ -1390,7 +1351,7 @@ export const TestDataLibraryPage: React.FC<TestDataLibraryPageProps> = ({ projec
               )}
 
               {editOpen && (
-                <Suspense fallback={<div className='fixed inset-0 z-50 flex items-center justify-center bg-black/50'><div className='text-sm text-text-secondary'>Loading...</div></div>}>
+                <Suspense fallback={<div className='app-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/50'><div className='app-modal-panel rounded-lg p-6 text-sm text-text-secondary'>Loading...</div></div>}>
                   <DatasetDialog
                     open={editOpen}
                     onClose={() => { setEditOpen(false); setSelectedDataset(null); }}
@@ -1744,7 +1705,7 @@ const StructureTabContent: React.FC<StructureTabContentProps> = ({
             <div className='flex items-center gap-3'>
               <Sparkles className='h-5 w-5 text-primary' />
               <div>
-                <p className='text-sm font-medium text-text'>✨ TestForge analyzed your imported API definitions.</p>
+                <p className='text-sm font-medium text-text'>✨ TestsForge analyzed your imported API definitions.</p>
                 <p className='text-xs text-text-secondary'>
                   {activeSuggestions.length} recommended columns based on your API operations
                 </p>
@@ -1766,7 +1727,7 @@ const StructureTabContent: React.FC<StructureTabContentProps> = ({
                 <Sparkles className='h-5 w-5 text-primary' />
                 <div>
                   <CardTitle className='text-base'>Recommended Columns</CardTitle>
-                  <p className='text-xs text-text-secondary'>✨ TestForge analyzed your imported API definitions.</p>
+                  <p className='text-xs text-text-secondary'>✨ TestsForge analyzed your imported API definitions.</p>
                 </div>
               </div>
             </div>
@@ -1934,7 +1895,7 @@ const StructureTabContent: React.FC<StructureTabContentProps> = ({
       )}
 
       {editorOpen && (
-        <Suspense fallback={<div className='fixed inset-0 z-50 flex items-center justify-center bg-black/50'><div className='text-sm text-text-secondary'>Loading editor...</div></div>}>
+        <Suspense fallback={<div className='app-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/50'><div className='app-modal-panel rounded-lg p-6 text-sm text-text-secondary'>Loading editor...</div></div>}>
           <ColumnProfileDialog
             open={editorOpen}
             onClose={() => setEditorOpen(false)}
@@ -1987,10 +1948,11 @@ const ApiDataReadiness: React.FC<{ projectId: string }> = ({ projectId }) => {
   const [recommendations, setRecommendations] = React.useState<ApiDataRecommendation[]>([]);
 
   React.useEffect(() => {
-    try {
-      const raw = localStorage.getItem(`testforge:api-workspace:imports:project:${projectId}`);
-      const artifacts = raw ? JSON.parse(raw) as Array<{ kind: string; name: string; endpoints?: Array<any> }> : [];
-      const rows: ApiDataRecommendation[] = [];
+    // Request templates remain in memory; canonical API operations are the
+    // source for persisted test-data configuration.
+    setRecommendations([]);
+  }, [projectId]);
+/*
       artifacts.filter((artifact) => artifact.kind === 'api').forEach((collection) => {
         (collection.endpoints || []).forEach((endpoint) => {
           const draft = endpoint.requestTemplate || {};
@@ -2035,10 +1997,7 @@ const ApiDataReadiness: React.FC<{ projectId: string }> = ({ projectId }) => {
         });
       });
       setRecommendations(rows);
-    } catch {
-      setRecommendations([]);
-    }
-  }, [projectId]);
+*/
 
   if (recommendations.length === 0) return null;
   const managedFields = recommendations.filter((item) => item.category !== 'Static input');
@@ -2059,17 +2018,9 @@ const ApiDataReadiness: React.FC<{ projectId: string }> = ({ projectId }) => {
 };
 
 const DataFlowSection: React.FC<{ section: 'scenarios' | 'bindings' | 'reservations'; projectId: string; datasets: Dataset[] }> = ({ section, projectId, datasets }) => {
-  const scenarioKey = `testforge:test-data:scenarios:${projectId}`;
   const [scenarios, setScenarios] = React.useState<DataScenario[]>([]);
   const [scenarioName, setScenarioName] = React.useState('');
   const [reservedRows, setReservedRows] = React.useState<Array<{ dataset: string; rowId: string; reservedAt?: number }>>([]);
-
-  React.useEffect(() => {
-    try {
-      const stored = localStorage.getItem(scenarioKey);
-      setScenarios(stored ? JSON.parse(stored) as DataScenario[] : []);
-    } catch { setScenarios([]); }
-  }, [scenarioKey]);
 
   React.useEffect(() => {
     if (section !== 'reservations' || !projectId) return;
@@ -2086,15 +2037,13 @@ const DataFlowSection: React.FC<{ section: 'scenarios' | 'bindings' | 'reservati
     if (!name) return;
     const next = [...scenarios, { id: `${Date.now()}`, name, description: 'Reusable data context for API execution', createdAt: Date.now() }];
     setScenarios(next);
-    localStorage.setItem(scenarioKey, JSON.stringify(next));
     setScenarioName('');
   };
 
   if (section === 'scenarios') return <Card><CardHeader><CardTitle>Data Scenarios</CardTitle><p className='text-sm text-text-secondary'>Reusable data contexts for registration, login, admin, and other API workflows.</p></CardHeader><CardContent className='space-y-4'><div className='flex gap-2'><input value={scenarioName} onChange={(event) => setScenarioName(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') addScenario(); }} placeholder='Scenario name, e.g. Existing Login User' className='h-10 flex-1 rounded-lg border border-border bg-background px-3 text-sm text-text outline-none' /><Button onClick={addScenario}><Plus className='mr-2 h-4 w-4' />Create scenario</Button></div>{scenarios.length === 0 ? <EmptyState title='No scenarios yet' description='Create a scenario to group reusable dataset values for API workflows.' /> : <div className='grid gap-3 md:grid-cols-2'>{scenarios.map((scenario) => <div key={scenario.id} className='rounded-lg border border-border p-4'><div className='flex items-center justify-between'><span className='font-medium text-text'>{scenario.name}</span><Badge variant='outline'>Reusable</Badge></div><p className='mt-2 text-sm text-text-secondary'>{scenario.description}</p></div>)}</div>}</CardContent></Card>;
 
   if (section === 'bindings') {
-    let bindings: Array<{ field: string; strategy: string }> = [];
-    try { const runtime = JSON.parse(localStorage.getItem(`testforge:api-workspace:runtime-data:project:${projectId}`) || '{}') as Record<string, Array<{ field: string; strategy: string }>>; bindings = Object.values(runtime).flat(); } catch { bindings = []; }
+    const bindings: Array<{ field: string; strategy: string }> = [];
     return <Card><CardHeader><CardTitle>API Bindings</CardTitle><p className='text-sm text-text-secondary'>Runtime mappings that feed test data into API requests.</p></CardHeader><CardContent>{bindings.length === 0 ? <EmptyState title='No API bindings yet' description='Configure Runtime test data from an API endpoint Settings tab.' /> : <div className='space-y-2'>{bindings.map((binding, index) => <div key={`${binding.field}-${index}`} className='flex items-center justify-between rounded-lg border border-border p-3'><span className='font-medium text-text'>{binding.field}</span><Badge variant='secondary'>{binding.strategy}</Badge></div>)}</div>}</CardContent></Card>;
   }
 

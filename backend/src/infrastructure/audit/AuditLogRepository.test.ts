@@ -47,10 +47,21 @@ describe('AuditLogRepository contract', () => {
       action: 'DELETE',
     });
     expect(filtered.map((log) => log.id)).toEqual(['log-3']);
+
+    expect(await repository.delete('log-2')).toBe(true);
+    expect(await repository.findById('log-2')).toBeNull();
+    expect((await repository.findByProject('project-a')).map((log) => log.id)).toEqual(['log-1', 'log-3']);
+    expect(await repository.delete('missing-log')).toBe(false);
   }
 
   it('behaves consistently in memory', async () => {
     await expectRepositoryContract(new InMemoryAuditLogRepository());
+  });
+
+  it('preserves every audit entry during a burst of concurrent events', async () => {
+    const repository = new FileAuditLogRepository();
+    await Promise.all(Array.from({length:50}, (_, id) => repository.create(new AuditLogEntity('burst-' + id, 'p', 'API', 'Service', 's', 'CREATE', 'u', id, null, null, {}))));
+    expect(await repository.list()).toHaveLength(50);
   });
 
   it('behaves consistently on disk', async () => {

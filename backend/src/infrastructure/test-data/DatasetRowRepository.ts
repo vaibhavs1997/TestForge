@@ -1,16 +1,14 @@
+import { workspaceDirectories, readJsonArray, updateJsonArray } from '../persistence/WorkspaceStore.js';
 // DatasetRowRepository - File-based repository implementation for Dataset Rows
 import { randomUUID } from 'node:crypto';
-import * as fs from 'fs';
 import * as path from 'path';
 import { DatasetRowEntity } from '../../domain/test-data/DatasetRowEntity.js';
-import { readJsonArray, writeJsonArray } from '../persistence/JsonFileStore.js';
 
 function getDataRoot(): string {
   return path.join(process.cwd(), 'data', 'test-data');
 }
 
 export class DatasetRowRepository {
-  private readonly reservationLocks = new Map<string, Promise<void>>();
   private getProjectDir(projectId: string): string {
     return path.join(getDataRoot(), projectId);
   }
@@ -19,17 +17,8 @@ export class DatasetRowRepository {
     return path.join(this.getProjectDir(projectId), 'rows.json');
   }
 
-  private ensureProjectDir(projectId: string): void {
-    const dir = this.getProjectDir(projectId);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-  }
-
   async create(row: Omit<DatasetRowEntity, 'id' | 'createdAt' | 'updatedAt'>): Promise<DatasetRowEntity> {
-    this.ensureProjectDir(row.projectId);
     const filePath = this.getFilePath(row.projectId);
-    const items = await this.readItems(filePath);
     const now = Date.now();
     const newRow: DatasetRowEntity = {
       ...row,
@@ -37,46 +26,51 @@ export class DatasetRowRepository {
       createdAt: now,
       updatedAt: now,
     };
-    items.push(newRow);
-    await writeJsonArray(filePath, items);
+    await updateJsonArray<DatasetRowEntity>(filePath, [], current => [...current, newRow]);
     return newRow;
   }
 
+  async createMany(projectId: string, datasetId: string, values: Record<string, unknown>[]): Promise<DatasetRowEntity[]> {
+    const now = Date.now();
+    const rows = values.map(value => ({ id: randomUUID(), projectId, datasetId, values: value, createdAt: now, updatedAt: now }));
+    await updateJsonArray<DatasetRowEntity>(this.getFilePath(projectId), [], current => [...current, ...rows]);
+    return rows;
+  }
+
   async update(id: string, data: Partial<Omit<DatasetRowEntity, 'id' | 'projectId' | 'datasetId' | 'createdAt'>>): Promise<DatasetRowEntity> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const filePath = this.getFilePath(projectId);
       const items = await this.readItems(filePath);
       const index = items.findIndex((r: DatasetRowEntity) => r.id === id);
       if (index !== -1) {
-        const updated = {
-          ...items[index],
-          ...data,
-          updatedAt: Date.now(),
-        };
-        items[index] = updated;
-        await writeJsonArray(filePath, items);
-        return updated;
+        const saved = await updateJsonArray<DatasetRowEntity>(this.getFilePath(projectId), [], current => {
+          const position = current.findIndex(item => item.id === id);
+          if (position < 0) throw new Error('DatasetRow no longer exists');
+          current[position] = { ...current[position], ...data, updatedAt: Date.now() };
+          return current;
+        });
+        return saved.find(item => item.id === id)!;
       }
     }
     throw new Error(`Dataset Row with id ${id} not found`);
   }
 
   async delete(id: string): Promise<void> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const filePath = this.getFilePath(projectId);
       const items = await this.readItems(filePath);
       const filtered = items.filter((r: DatasetRowEntity) => r.id !== id);
       if (filtered.length !== items.length) {
-        await writeJsonArray(filePath, filtered);
+        await updateJsonArray<DatasetRowEntity>(filePath, [], current => current.filter(item => item.id !== id));
         return;
       }
     }
   }
 
   async findById(id: string): Promise<DatasetRowEntity | null> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const filePath = this.getFilePath(projectId);
       const items = await this.readItems(filePath);
@@ -87,7 +81,7 @@ export class DatasetRowRepository {
   }
 
   async list(datasetId: string): Promise<DatasetRowEntity[]> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     const results: DatasetRowEntity[] = [];
     for (const projectId of projectIds) {
       const filePath = this.getFilePath(projectId);
@@ -104,26 +98,16 @@ export class DatasetRowRepository {
   }
 
   async reserveFirstAvailable(projectId: string, datasetId: string, consumerId: string): Promise<DatasetRowEntity | null> {
-    const lockKey = `${projectId}:${datasetId}`;
-    const previous = this.reservationLocks.get(lockKey) || Promise.resolve();
-    let release!: () => void;
-    const current = new Promise<void>((resolve) => { release = resolve; });
-    this.reservationLocks.set(lockKey, previous.then(() => current));
-    await previous;
-    try {
-      this.ensureProjectDir(projectId);
-      const filePath = this.getFilePath(projectId);
-      const items = await this.readItems(filePath);
-      const row = items.find((item: DatasetRowEntity) => item.datasetId === datasetId && !item.reservedBy);
-      if (!row) return null;
-      const reserved = { ...row, reservedBy: consumerId, reservedAt: Date.now(), updatedAt: Date.now() };
-      items[items.indexOf(row)] = reserved;
-      await writeJsonArray(filePath, items);
-      return reserved;
-    } finally {
-      release();
-      if (this.reservationLocks.get(lockKey) === current) this.reservationLocks.delete(lockKey);
-    }
+    let reserved: DatasetRowEntity | null = null;
+    await updateJsonArray<DatasetRowEntity>(this.getFilePath(projectId), [], rows => {
+      const index = rows.findIndex(row => row.datasetId === datasetId && !row.reservedBy);
+      if (index >= 0) {
+        reserved = { ...rows[index], reservedBy: consumerId, reservedAt: Date.now(), updatedAt: Date.now() };
+        rows[index] = reserved;
+      }
+      return rows;
+    });
+    return reserved;
   }
 
   async existsByName(name: string, projectId: string): Promise<boolean> {
@@ -132,14 +116,6 @@ export class DatasetRowRepository {
     return items.some((r: DatasetRowEntity) => {
       const value = Object.values(r.values)[0];
       return String(value).toLowerCase() === name.toLowerCase();
-    });
-  }
-
-  private listProjectIds(): string[] {
-    if (!fs.existsSync(getDataRoot())) return [];
-    return fs.readdirSync(getDataRoot()).filter((name) => {
-      const fullPath = path.join(getDataRoot(), name);
-      return fs.statSync(fullPath).isDirectory();
     });
   }
 

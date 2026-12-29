@@ -1,9 +1,8 @@
+import { workspaceDirectories, readJsonArray, writeJsonArray } from '../persistence/WorkspaceStore.js';
 // ProviderRepository - File-based repository implementation for Provider Framework
 // Persists providers to data/providers/{projectId}/providers.json
-import * as fs from 'fs';
 import * as path from 'path';
 import { ProviderEntity } from '../../domain/providers/ProviderEntity.js';
-import { readJsonArray, writeJsonArray } from '../persistence/JsonFileStore.js';
 
 // Mask credentials when persisting to disk
 const SECRET_KEYS = ['apiKey', 'apiSecret', 'token', 'password', 'authToken', 'secret', 'accountSid'];
@@ -33,15 +32,7 @@ export class ProviderRepository {
     return path.join(this.getProjectDir(projectId), 'providers.json');
   }
 
-  private ensureProjectDir(projectId: string): void {
-    const dir = this.getProjectDir(projectId);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-  }
-
   async create(provider: ProviderEntity): Promise<ProviderEntity> {
-    this.ensureProjectDir(provider.projectId);
     const filePath = this.getProvidersFilePath(provider.projectId);
     const items = await this.readProviders(provider.projectId);
     items.push(provider);
@@ -50,7 +41,7 @@ export class ProviderRepository {
   }
 
   async findById(id: string): Promise<ProviderEntity | null> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const items = await this.readProviders(projectId);
       const provider = items.find(p => p.id === id);
@@ -74,7 +65,7 @@ export class ProviderRepository {
   }
 
   async list(): Promise<ProviderEntity[]> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     const allItems: ProviderEntity[] = [];
     for (const projectId of projectIds) {
       const items = await this.readProviders(projectId);
@@ -84,7 +75,7 @@ export class ProviderRepository {
   }
 
   async update(id: string, updates: Partial<ProviderEntity>): Promise<ProviderEntity | null> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const filePath = this.getProvidersFilePath(projectId);
       const items = await this.readProviders(projectId);
@@ -108,7 +99,7 @@ export class ProviderRepository {
   }
 
   async delete(id: string): Promise<void> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const filePath = this.getProvidersFilePath(projectId);
       const items = await this.readProviders(projectId);
@@ -118,14 +109,6 @@ export class ProviderRepository {
         return;
       }
     }
-  }
-
-  private listProjectIds(): string[] {
-    if (!fs.existsSync(getDataRoot())) return [];
-    return fs.readdirSync(getDataRoot()).filter(name => {
-      const fullPath = path.join(getDataRoot(), name);
-      return fs.statSync(fullPath).isDirectory();
-    });
   }
 
   private async readProviders(projectId: string): Promise<ProviderEntity[]> {

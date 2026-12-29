@@ -17,12 +17,18 @@ import type { ExecutionProfile, CreateProfileInput } from '../types/profile';
 import { logger } from '../../../utils/logger';
 import { WorkflowOptionalBanner } from '../../../components/shared/WorkflowOptionalBanner';
 import { projectStore } from '../../../store/projectStore';
+import { ProjectContextMissing } from '../../../components/shared/ProjectContextMissing';
 
 export const ExecutionProfilePage: React.FC = () => {
   const navigate = useNavigate();
   const { projectId: routeProjectId } = useParams<{ projectId: string }>();
   const selectedProjectId = projectStore((s) => s.selectedProjectId);
-  const projectId = routeProjectId ?? selectedProjectId ?? '1';
+  const projectId = routeProjectId ?? selectedProjectId;
+  if (!projectId) return <ProjectContextMissing />;
+  return <ExecutionProfilePageContent navigate={navigate} projectId={projectId} />;
+};
+
+const ExecutionProfilePageContent: React.FC<{ projectId: string; navigate: ReturnType<typeof useNavigate> }> = ({ projectId, navigate }) => {
   const [profiles, setProfiles] = React.useState<ExecutionProfile[]>([]);
   const [search, setSearch] = React.useState('');
   const [dialogOpen, setDialogOpen] = React.useState(false);
@@ -158,7 +164,7 @@ export const ExecutionProfilePage: React.FC = () => {
 
   if (isLoading) {
     return (
-      <div className='mx-auto max-w-7xl px-4 py-8'>
+      <div className='w-full px-4 py-8 lg:px-8'>
         <div className='mb-6'>
           <h1 className='text-2xl font-bold text-text'>Execution Profiles</h1>
           <p className='mt-1 text-sm text-text-secondary'>Loading...</p>
@@ -169,7 +175,7 @@ export const ExecutionProfilePage: React.FC = () => {
 
   if (error && profiles.length === 0) {
     return (
-      <div className='mx-auto max-w-7xl px-4 py-8'>
+      <div className='w-full px-4 py-8 lg:px-8'>
         <div className='mb-6'>
           <h1 className='text-2xl font-bold text-text'>Execution Profiles</h1>
         </div>
@@ -183,7 +189,7 @@ export const ExecutionProfilePage: React.FC = () => {
   }
 
   return (
-    <div className='mx-auto max-w-7xl px-4 py-8'>
+    <div className='w-full px-4 py-8 lg:px-8'>
       <WorkflowOptionalBanner
         projectId={projectId}
         description="Profiles control timeouts, retries, and parallelism. Default settings work for most requirement-based runs."
@@ -428,8 +434,8 @@ const ProfileDialog: React.FC<ProfileDialogProps> = ({ open, onClose, onSubmit, 
   if (!open) return null;
 
   return (
-    <div className='fixed inset-0 z-50 flex items-center justify-center bg-black/50'>
-      <div className='w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-lg border border-border bg-background p-6 shadow-lg'>
+    <div className='app-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/50'>
+      <div className='app-modal-panel w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-lg border border-border p-6 shadow-lg'>
         <div className='mb-4 flex items-center justify-between'>
           <h2 className='text-lg font-semibold'>{profile ? 'Edit Profile' : 'Create Profile'}</h2>
           <Button variant='ghost' size='sm' onClick={onClose} aria-label="Close">✕</Button>

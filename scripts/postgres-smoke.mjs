@@ -1,0 +1,255 @@
+// Always provision a fresh database. Never use developer credentials or a live data directory.
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { randomBytes } from 'node:crypto';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
+import { createServer } from 'node:net';
+import assert from 'node:assert/strict';
+import { WorkspaceStore, readJsonArray } from '../backend/dist/infrastructure/persistence/WorkspaceStore.js';
+import { InMemoryPluginRepository } from '../backend/dist/infrastructure/plugin/PluginRepository.js';
+import { PromptRepository } from '../backend/dist/infrastructure/prompt/PromptRepository.js';
+import { InMemoryNotificationRepository } from '../backend/dist/infrastructure/notification/NotificationRepository.js';
+import { InMemoryVersionRepository } from '../backend/dist/infrastructure/versioning/VersionRepository.js';
+import { RelationshipRepository } from '../backend/dist/infrastructure/test-data/RelationshipRepository.js';
+import { PostgresDurableJobRepository } from '../backend/dist/infrastructure/jobs/PostgresDurableJobRepository.js';
+import { PostgresDistributedLeaseRepository } from '../backend/dist/infrastructure/jobs/PostgresDistributedLeaseRepository.js';
+import { newJob } from '../backend/dist/infrastructure/jobs/JsonDurableJobRepository.js';
+import { migrateAudit } from '../backend/dist/infrastructure/audit/AuditMigration.js';
+import { PostgresAuditLogRepository } from '../backend/dist/infrastructure/audit/PostgresAuditLogRepository.js';
+import { AuditLogEntity } from '../backend/dist/domain/audit/AuditLogEntity.js';
+import jwt from 'jsonwebtoken';
+import { PostgresConnection } from '../backend/dist/infrastructure/database/PostgresConnection.js';
+import { PostgresProjectRepository } from '../backend/dist/infrastructure/project/PostgresProjectRepository.js';
+import { checkProjectDatabase } from '../backend/dist/infrastructure/project/ProjectMigration.js';
+
+const temp = mkdtempSync(join(tmpdir(), 'forge-pg-'));
+const name = 'testforge-pg-' + randomBytes(6).toString('hex');
+const secret = () => randomBytes(32).toString('hex');
+const password = secret();
+const docker = (...args) => execFileSync('docker', args, {
+  encoding: 'utf8', windowsHide: true, env: { ...process.env, POSTGRES_PASSWORD: password },
+  stdio: ['ignore', 'pipe', 'pipe'],
+});
+const dist = resolve('backend/dist');
+const original = process.cwd();
+let db, server, worker, containerId;
+async function stop() {
+  if (!server || server.exitCode !== null || server.signalCode) return;
+  const exited = once(server, 'exit');
+  server.kill();
+  await exited;
+}
+async function eventually(check) {
+  for (let i = 0; i < 80; i++) {
+    try { if (await check()) return; } catch { /* startup in progress */ }
+    await wait(250);
+  }
+  throw new Error('Test service did not reach the expected state.');
+}
+
+try {
+  process.chdir(temp);
+  containerId = docker('run', '--rm', '-d', '--name', name, '-e', 'POSTGRES_PASSWORD',
+    '-p', '127.0.0.1::5432', '--tmpfs', '/var/lib/postgresql/data', 'postgres:16-alpine').trim();
+  const port = docker('port', containerId, '5432/tcp').trim().split(':').pop();
+  const databaseUrl = 'postgresql://postgres:' + password + '@127.0.0.1:' + port + '/postgres';
+  db = new PostgresConnection({ enabled: true, databaseUrl, ssl: false, maxPoolSize: 5, connectionTimeoutMs: 1500 });
+  await eventually(async () => { await db.verifyConnection(); return true; });
+  const probe = createServer();
+  probe.listen(0, '127.0.0.1');
+  await once(probe, 'listening');
+  const httpPort = probe.address().port;
+  await new Promise(resolve => probe.close(resolve));
+  const env = {
+    ...process.env, NODE_ENV: 'development', PORT: String(httpPort), TESTFORGE_BIND_HOST: '127.0.0.1',
+    TESTFORGE_PROJECT_DATABASE_URL: databaseUrl, TESTFORGE_PROJECT_DATABASE_TLS: 'false',
+    PERSISTENCE_DRIVER: 'postgres', TESTFORGE_AUTH_ENABLED: 'true', TESTFORGE_JWT_SECRET: secret(),
+    TESTFORGE_SECRET_STORE_KEY: randomBytes(32).toString('base64'), DB_PATH: './data/testforge.db',
+    TESTFORGE_API_KEY: '', MONGODB_URI: '', RAG_ENABLED: 'false', EMBEDDING_ENABLED: 'false',
+    AI_ENABLED: 'false', BACKUP_DIR: './data/backups', TESTFORGE_VOLUME_LOCK: 'false',
+  };
+  const migrate = (...args) => spawnSync(process.execPath, [join(dist,'commands/migrateProjects.js'), ...args],
+    { env, windowsHide: true, encoding: 'utf8', timeout: 15000 });
+  mkdirSync('data/projects', { recursive: true });
+  const source = 'data/projects/projects.json';
+  const project = { id: 'P_01', projectKey: 'existing', name: 'Existing', ownerId: 'owner',
+    tenantId: 'organization', status: 'archived', lastOpenedAt: 50, createdAt: 1, updatedAt: 100 };
+  const raw = JSON.stringify([project]);
+  writeFileSync(source, raw);
+  assert.equal(migrate().status, 0);
+  assert.equal(existsSync('data/projects/postgres-volume-id'), false);
+  assert.equal((await db.query("SELECT to_regclass('testforge.projects') AS table_name")).rows[0].table_name, null);
+  // The second record fails at the database boundary. No partial rows or schema may survive.
+  writeFileSync(source, JSON.stringify([project, { ...project, id: 'P_02', projectKey: 'second', name: 'bad\0name' }]));
+  assert.equal(migrate('--apply').status, 1);
+  assert.equal((await db.query("SELECT to_regclass('testforge.projects') AS table_name")).rows[0].table_name, null);
+  writeFileSync(source, raw);
+  assert.equal(migrate('--apply').status, 0);
+  assert.match(migrate('--apply').stdout, /already applied/);
+  assert.equal(readFileSync(source, 'utf8'), raw);
+  await checkProjectDatabase(db, true);
+  const repo = new PostgresProjectRepository(db);
+  assert.deepEqual(JSON.parse(JSON.stringify(await repo.findById(project.id))), project);
+  const created = await Promise.all(Array.from({ length: 8 }, () => repo.create({ name: 'Parallel' })));
+  assert.equal(new Set(created.map(row => row.id)).size, 8);
+  assert.equal(new Set(created.map(row => row.projectKey)).size, 8);
+  await Promise.all([repo.update(project.id, { name: 'Updated' }), repo.update(project.id, { lastOpenedAt: 345 })]);
+  const updated = await repo.findById(project.id);
+  assert.equal(updated.name, 'Updated');
+  assert.equal(updated.lastOpenedAt, 345);
+  await assert.rejects(repo.create({ name: 'Duplicate', projectKey: 'EXISTING' }), /already in use/);
+  await repo.delete(created[0].id);
+  await assert.rejects(repo.create({ name: 'Retired', id: created[0].id }), /retired/);
+  await assert.rejects(repo.create({ name: 'Bad', id: '../invalid' }), /Invalid/);
+  writeFileSync(source, '[]');
+  await assert.rejects(checkProjectDatabase(db, true), /unmatched/);
+  assert.equal(migrate('--apply').status, 1);
+  writeFileSync(source, raw);
+  assert.match(migrate('--apply').stdout, /already applied/);
+  assert.equal((await repo.findById(project.id)).name, 'Updated');
+
+  const file = 'data/test-data/P_01/datasets.json';
+  const dataset = { id: 'abc-xyz', projectId: project.id, name: 'Fixture' };
+  mkdirSync('data/test-data/P_01', { recursive: true });
+  mkdirSync('data/test-data/abc');
+  writeFileSync(file, JSON.stringify([dataset]));
+  const columns = 'data/test-data/abc/columns.json';
+  writeFileSync(columns, JSON.stringify([{ id: 'col', datasetId: 'abc-missing' }]));
+  const workspaceTable = async () => (await db.query("SELECT to_regclass('testforge.workspace_records') AS name")).rows[0].name;
+  assert.equal(migrate('--workspaces', '--apply').status, 1);
+  assert.equal(await workspaceTable(), null);
+  writeFileSync(columns, JSON.stringify([{ id: 'col', datasetId: dataset.id }]));
+  assert.equal(migrate('--workspaces').status, 0);
+  assert.equal(await workspaceTable(), null);
+  assert.equal(migrate('--workspaces', '--apply').status, 0);
+  assert.match(migrate('--workspaces', '--apply').stdout, /already applied/);
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), [dataset]);
+  writeFileSync(file, '[]');
+  const store = new WorkspaceStore(db);
+  await store.initialize();
+  assert.deepEqual(await store.run(() => readJsonArray(file)), [dataset]);
+  assert.equal((await store.run(() => readJsonArray(columns)))[0].datasetId, dataset.id);
+  const plugins = store.entities('plugins', () => new InMemoryPluginRepository());
+  const plugin = id => ({ id, projectId: project.id, enabled: true });
+  await Promise.all(created.map(({ id }) => plugins.create(plugin(id))));
+  await assert.rejects(store.run(async () => {
+    await plugins.create(plugin('rollback'));
+    throw new Error('Force rollback');
+  }));
+  const fresh = new WorkspaceStore(db);
+  await fresh.initialize();
+  const restored = fresh.entities('plugins', () => new InMemoryPluginRepository());
+  assert.equal((await restored.list()).length, created.length);
+  assert.equal(await restored.findById('rollback'), null);
+  assert.deepEqual(await restored.findById(created[0].id), plugin(created[0].id));
+
+  const owner = created[1].id;
+  for (const [name, factory, method] of [
+    ['prompts', () => new PromptRepository(), 'createPrompt'],
+    ['notifications', () => new InMemoryNotificationRepository(), 'create'],
+    ['versions', () => new InMemoryVersionRepository(), 'create'],
+    ['relationships', () => new RelationshipRepository(), 'create'],
+  ]) {
+    const item = await store.entities(name, factory)[method]({
+      id: name, projectId: owner, entityType: 'suite', entityId: 'sample',
+      parentDatasetId: 'parent', childDatasetId: 'child', enabled: true,
+    });
+    const reloaded = await fresh.entities(name, factory).findById(item.id);
+    assert.equal(reloaded.projectId, owner);
+    assert.equal(reloaded.id, item.id);
+  }
+  await repo.delete(owner);
+  assert.equal((await db.query('SELECT id FROM testforge.workspace_entities WHERE project_id=$1', [owner])).rows.length, 0);
+  assert.equal((await restored.list()).length, created.length);
+
+  assert.equal(migrate('--jobs').status, 0);
+  assert.equal((await db.query("SELECT to_regclass('testforge.durable_jobs') AS name")).rows[0].name, null);
+  assert.equal(migrate('--jobs', '--apply').status, 0);
+  assert.match(migrate('--jobs', '--apply').stdout, /already applied/);
+  await checkProjectDatabase(db, true);
+  const jobs = new PostgresDurableJobRepository(db);
+  const input = () => newJob({ projectId: project.id, jobType: 'SUITE_EXECUTION', payload: {},
+    createdBy: 'smoke', maxAttempts: 2, idempotencyKey: 'smoke-job' });
+  const duplicates = await Promise.all(Array.from({ length: 8 }, () => jobs.enqueue(input())));
+  assert.equal(new Set(duplicates.map(j => j.jobId)).size, 1);
+  const claims = await Promise.all(Array.from({ length: 8 }, (_, i) => jobs.claim('worker-' + i, 30000)));
+  assert.equal(claims.filter(Boolean).length, 1);
+  const claim = claims.find(Boolean);
+  await assert.rejects(jobs.acknowledge(claim.jobId, 'intruder'), /lease/);
+  await jobs.updatePayload(claim.jobId, claim.leaseOwner, { executionRunId: 'run' });
+  await jobs.fail(claim.jobId, claim.leaseOwner, { token: 'secret' });
+  const retry = await jobs.claim('retry', 30000);
+  assert.equal(retry.attempt, 2);
+  assert.equal(retry.payload.executionRunId, 'run');
+  await jobs.acknowledge(retry.jobId, 'retry');
+  assert.equal((await jobs.findById(retry.jobId)).status, 'SUCCEEDED');
+  const exhausted = await jobs.enqueue({ ...input(), idempotencyKey: 'exhausted', maxAttempts: 1 });
+  await jobs.claim('crashed', 1);
+  await wait(20);
+  assert.equal(await jobs.claim('recovery', 30000), null);
+  assert.equal((await jobs.findById(exhausted.jobId)).status, 'FAILED');
+  const cancelled = await jobs.enqueue({ ...input(), idempotencyKey: 'cancelled' });
+  await jobs.cancel(cancelled.jobId);
+  assert.equal(await jobs.claim('worker', 30000), null);
+  const leases = new PostgresDistributedLeaseRepository(db);
+  const acquired = await Promise.all(Array.from({ length: 8 }, (_, i) => leases.acquire('test', 'owner-' + i, 30000)));
+  assert.equal(acquired.filter(Boolean).length, 1);
+  const leaseOwner = 'owner-' + acquired.indexOf(true);
+  assert.equal(await leases.renew('test', 'intruder', 1000), false);
+  assert.equal(await leases.renew('test', leaseOwner, 1), true);
+  await wait(20);
+  assert.equal(await leases.acquire('test', 'replacement', 30000), true);
+  await leases.release('test', leaseOwner);
+  assert.equal(await leases.acquire('test', 'intruder', 30000), false);
+  await leases.release('test', 'replacement');
+
+  assert.equal((await migrateAudit(db, false)).status, 'validated and rolled back');
+  assert.equal((await db.query("SELECT to_regclass('testforge.audit_events') AS name")).rows[0].name, null);
+  await migrateAudit(db, true);
+  assert.equal((await migrateAudit(db, true)).status, 'already applied');
+  const audit = new PostgresAuditLogRepository(db);
+  const event = new AuditLogEntity('audit-1', project.id, 'Project', 'Project', project.id,
+    'UPDATE', 'owner', Date.now(), null, { name: 'updated' }, {});
+  await audit.create(event);
+  assert.equal((await new PostgresAuditLogRepository(db).findById(event.id)).projectId, project.id);
+  await assert.rejects(audit.delete(event.id), /append-only/);
+
+  const origin = 'http://127.0.0.1:' + httpPort;
+  const headers = projects => ({ Authorization: 'Bearer ' + jwt.sign({ sub: 'smoke', projects }, env.TESTFORGE_JWT_SECRET) });
+  server = spawn(process.execPath, [join(dist, 'index.js')], { env: { ...env, TESTFORGE_EXECUTION_ROLE: 'api' }, stdio: 'ignore', windowsHide: true });
+  await eventually(async () => (await fetch(origin + '/ready')).ok);
+  worker = spawn(process.execPath, [join(dist, 'worker.js')], {
+    env: { ...env, TESTFORGE_EXECUTION_ROLE: 'worker' }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  let workerOutput = '';
+  worker.stdout.on('data', chunk => { workerOutput = (workerOutput + chunk).slice(-4000); });
+  await eventually(() => workerOutput.includes('Execution worker started.') && worker.exitCode === null);
+  const duplicate = spawnSync(process.execPath, [join(dist, 'worker.js')], {
+    env: { ...env, TESTFORGE_EXECUTION_ROLE: 'worker' }, timeout: 10000, windowsHide: true });
+  assert.equal(duplicate.status, 1);
+  const url = origin + '/api/projects/' + project.id;
+  assert.equal((await fetch(url)).status, 401);
+  assert.ok([403,404].includes((await fetch(url, { headers: headers(['unrelated']) })).status));
+  const allowed = await fetch(url, { headers: headers([project.id]) });
+  assert.equal(allowed.status, 200);
+  assert.equal((await allowed.json()).data.name, 'Updated');
+  assert.equal(migrate('--apply').status, 1);
+  await db.query('ALTER TABLE testforge.workspace_records RENAME TO offline');
+  assert.equal((await fetch(origin + '/ready')).status, 503);
+  await assert.rejects(store.run(() => readJsonArray(file)), /unavailable/);
+  await db.query('ALTER TABLE testforge.offline RENAME TO workspace_records');
+  await db.query('ALTER TABLE testforge.projects RENAME TO unavailable');
+  assert.equal((await fetch(origin + '/ready')).status, 503);
+  await db.query('ALTER TABLE testforge.unavailable RENAME TO projects');
+  assert.equal((await fetch(origin + '/ready')).status, 200);
+  console.log('PostgreSQL migration, rollback, concurrent writes, ownership, access and readiness passed.');
+} finally {
+  if (worker && worker.exitCode === null && !worker.signalCode) { const done = once(worker, 'exit'); worker.kill(); await done; }
+  await stop();
+  await db?.close();
+  process.chdir(original);
+  if (containerId) docker('rm', '-f', containerId);
+  rmSync(temp, { recursive: true, force: true });
+}

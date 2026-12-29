@@ -1,5 +1,5 @@
 // External libraries
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { NavLink, Link, useLocation } from 'react-router-dom';
 
 import {
@@ -15,7 +15,6 @@ import {
   Workflow,
   History,
   ScrollText,
-  Puzzle,
   Bot,
   ChevronDown,
   ChevronRight,
@@ -24,6 +23,7 @@ import {
   Shield,
 } from 'lucide-react';
 import { projectStore } from '../store/projectStore';
+import { BrandLogo } from '../components/brand/BrandLogo';
 
 // Styles
 
@@ -40,7 +40,6 @@ const PRIMARY_NAV_ITEMS: NavItem[] = [
   { key: 'testdata', label: 'Test Data', icon: Database },
   { key: 'knowledge', label: 'Knowledge', icon: BookOpen },
   { key: 'requirements', label: 'Requirements', icon: ListChecks },
-  { key: 'review', label: 'Test Review', icon: Shield },
   { key: 'execution', label: 'Execution', icon: Play },
   { key: 'reports', label: 'Reports', icon: BarChart3 },
 ];
@@ -50,7 +49,6 @@ const ADMIN_NAV_ITEMS: NavItem[] = [
   { key: 'pipeline', label: 'Pipeline', icon: Workflow },
   { key: 'versions', label: 'Versions', icon: History },
   { key: 'audit', label: 'Audit', icon: ScrollText },
-  { key: 'plugins', label: 'Plugins', icon: Puzzle },
   { key: 'ai-providers', label: 'AI Providers', icon: Bot },
 ];
 
@@ -65,7 +63,6 @@ export const Sidebar: React.FC = () => {
   // Project-centric primary navigation (outside project workspace)
   const primaryNavigationItems = [
     { to: '/projects', label: 'Projects', icon: FolderKanban },
-    { to: '/plugins', label: 'Plugins', icon: Puzzle },
     { to: '/settings', label: 'Settings', icon: Settings },
   ];
 
@@ -89,6 +86,12 @@ export const Sidebar: React.FC = () => {
   const adminKeys = ADMIN_NAV_ITEMS.map((i) => i.key);
   const isAdminActive = adminKeys.includes(activeProjectTab);
 
+  // Open automatically when entering an administration route, while still
+  // allowing the user to collapse it afterward without being forced open.
+  useEffect(() => {
+    setAdminOpen(isAdminActive);
+  }, [isAdminActive]);
+
   const renderNavItem = (item: NavItem) => {
     const Icon = item.icon;
     const tabPath = `/projects/${activeProjectId}/${item.key}`;
@@ -97,6 +100,8 @@ export const Sidebar: React.FC = () => {
       <NavLink
         key={item.key}
         to={tabPath}
+        title={collapsed ? item.label : undefined}
+        aria-label={collapsed ? item.label : undefined}
         className={() =>
           `flex items-center gap-3 rounded-lg py-2 text-sm font-medium transition-colors ${collapsed ? 'justify-center px-2' : 'px-3'} ${
             isActive
@@ -119,6 +124,8 @@ export const Sidebar: React.FC = () => {
       <NavLink
         key={item.key}
         to={tabPath}
+        title={collapsed ? item.label : undefined}
+        aria-label={collapsed ? item.label : undefined}
         className={() =>
           `flex items-center gap-3 rounded-lg ${collapsed ? 'justify-center px-2' : indent ? 'px-3 pl-9' : 'px-3'} py-2 text-sm font-medium transition-colors ${
             isActive
@@ -134,23 +141,39 @@ export const Sidebar: React.FC = () => {
   };
 
   return (
-    <aside className={`flex flex-shrink-0 flex-col border-r border-border bg-surface transition-[width] duration-200 ${collapsed ? 'w-16' : 'w-64'}`}>
-      <div className={`flex h-16 items-center border-b border-border ${collapsed ? 'justify-center px-2' : 'justify-between px-7'}`}>
-        {!collapsed && <div className="flex items-center">
-          <span className="text-xl font-semibold leading-none tracking-tight text-text">TestForge</span>
-        </div>}
-        {collapsed && <span className="text-sm font-semibold tracking-tight text-text">TF</span>}
+    <aside className={`relative z-40 flex flex-shrink-0 flex-col border-r border-border bg-surface transition-[width] duration-200 ${collapsed ? 'w-16' : 'w-64'}`}>
+      <div className={`relative z-50 flex h-16 items-center border-b border-border ${collapsed ? 'justify-center px-2' : 'justify-between px-7'}`}>
+        {!collapsed && <BrandLogo variant="sidebar" linkTo="/projects" />}
+        {false && (
+          <Link
+            to="/projects"
+            aria-label="Go to projects"
+            className="flex items-center rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+          >
+            <span className="text-xl font-semibold leading-none tracking-tight text-text">TestsForge</span>
+          </Link>
+        )}
+        {collapsed && <BrandLogo variant="compact" showLabel={false} linkTo="/projects" />}
+        {false && (
+          <Link
+            to="/projects"
+            aria-label="Go to projects"
+            className="rounded-sm text-sm font-semibold tracking-tight text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+          >
+            TF
+          </Link>
+        )}
       </div>
       <nav className={`flex-1 space-y-1 overflow-y-auto ${collapsed ? 'p-2' : 'p-4'}`} aria-label="Main navigation">
         {collapsed && <div className='mb-3 flex justify-center'>
           <button
             type="button"
             onClick={() => setCollapsed((current) => !current)}
-            className="rounded-lg p-2 text-text-secondary transition-colors hover:bg-background hover:text-text"
+            className="flex h-10 w-10 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-background hover:text-text"
             aria-label={collapsed ? 'Expand navigation sidebar' : 'Collapse navigation sidebar'}
             title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           >
-            {collapsed ? <PanelLeftOpen className="h-4 w-4" aria-hidden /> : <PanelLeftClose className="h-4 w-4" aria-hidden />}
+            {collapsed ? <PanelLeftOpen className="h-5 w-5" aria-hidden /> : <PanelLeftClose className="h-5 w-5" aria-hidden />}
           </button>
         </div>}
         {!isInsideProject && primaryNavigationItems.map((item) => {
@@ -159,6 +182,8 @@ export const Sidebar: React.FC = () => {
             <NavLink
               key={item.to}
               to={item.to}
+              title={collapsed ? item.label : undefined}
+              aria-label={collapsed ? item.label : undefined}
               className={({ isActive }) =>
                 `flex items-center gap-3 rounded-lg py-2 text-sm font-medium transition-colors ${collapsed ? 'justify-center px-2' : 'px-3'} ${
                   isActiveRoute(item.to)
@@ -184,11 +209,11 @@ export const Sidebar: React.FC = () => {
                       <button
                         type='button'
                         onClick={() => setCollapsed(true)}
-                        className='rounded-lg p-2 text-text-secondary transition-colors hover:bg-background hover:text-text'
+                        className='flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-background hover:text-text'
                         aria-label='Collapse navigation sidebar'
                         title='Collapse sidebar'
                       >
-                        <PanelLeftClose className='h-4 w-4' aria-hidden />
+                        <PanelLeftClose className='h-5 w-5' aria-hidden />
                       </button>
                     </div>
                   );
@@ -206,10 +231,11 @@ export const Sidebar: React.FC = () => {
                       ? 'text-text'
                       : 'text-text-secondary hover:bg-surface hover:text-text'
                   }`}
-                  aria-expanded={adminOpen || isAdminActive}
+                  aria-expanded={adminOpen}
                   aria-label="Toggle administration section"
+                  title={collapsed ? 'Administration' : undefined}
                 >
-                  {adminOpen || isAdminActive ? (
+                  {adminOpen ? (
                     <ChevronDown className="h-4 w-4" aria-hidden />
                   ) : (
                     <ChevronRight className="h-4 w-4" aria-hidden />
@@ -217,7 +243,7 @@ export const Sidebar: React.FC = () => {
                   <Shield className="h-4 w-4" aria-hidden />
                   {!collapsed && 'Administration'}
                 </button>
-                {!collapsed && (adminOpen || isAdminActive) && (
+                {!collapsed && adminOpen && (
                   <div className="mt-1 space-y-1">
                     {ADMIN_NAV_ITEMS.map((item) => renderCollapsibleItem(item))}
                   </div>
@@ -228,7 +254,7 @@ export const Sidebar: React.FC = () => {
         )}
       </nav>
       <div className={`border-t border-border ${collapsed ? 'p-2 text-center' : 'p-4'}`}>
-        {!collapsed && <p className="text-xs text-text-secondary">TestForge v0.1.0</p>}
+        {!collapsed && <p className="text-xs text-text-secondary">TestsForge v0.1.0</p>}
       </div>
     </aside>
   );

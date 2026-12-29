@@ -7,6 +7,7 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
+    "start:worker": "node dist/worker.js",
     "lint": "eslint src --ext .ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
@@ -15,12 +16,18 @@
     "seed": "tsx scripts/seed-demo.ts",
     "issue-jwt": "tsx scripts/issue-jwt.ts",
     "integration:smoke": "tsx scripts/integration-smoke.ts",
-    "smoke:compiled": "node scripts/compiled-startup-smoke.mjs"
+    "smoke:compiled": "node scripts/compiled-startup-smoke.mjs",
+    "backup:encrypted": "tsx scripts/encrypted-backup.ts",
+    "audit:migrate": "tsx src/commands/migrateProjects.ts --audit",
+    "jobs:migrate": "tsx src/commands/migrateProjects.ts --jobs",
+    "workspaces:migrate": "tsx src/commands/migrateProjects.ts --workspaces",
+    "projects:migrate": "tsx src/commands/migrateProjects.ts",
+    "backup:create": "tsx scripts/backup.ts create",
+    "backup:restore": "tsx scripts/backup.ts restore"
   },
   "dependencies": {
     "axios": "^1.19.0",
     "bcrypt": "^6.0.0",
-    "better-sqlite3": "^13.0.3",
     "cors": "^2.8.5",
     "dotenv": "^16.3.0",
     "express": "^4.18.0",
@@ -29,19 +36,18 @@
     "mammoth": "^1.12.0",
     "mongodb": "^7.5.0",
     "multer": "^2.2.0",
-    "nodemailer": "^9.0.5",
+    "nodemailer": "^10.1.4",
     "pdf-parse": "^2.4.5",
     "pg": "^8.23.0",
     "proper-lockfile": "^4.1.2"
   },
   "devDependencies": {
     "@types/bcrypt": "^6.0.0",
-    "@types/better-sqlite3": "^9.6.0",
     "@types/cors": "^2.8.0",
     "@types/express": "^4.17.0",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/multer": "^2.2.0",
-    "@types/node": "^20.10.0",
+    "@types/node": "^22.15.0",
     "@types/nodemailer": "^8.0.1",
     "@types/pg": "^8.23.1",
     "@types/proper-lockfile": "^4.1.4",
@@ -52,5 +58,8 @@
     "tsx": "^4.6.0",
     "typescript": "^5.3.0",
     "vitest": "^4.1.10"
+  },
+  "engines": {
+    "node": "^22.13.0 || >=24"
   }
 }

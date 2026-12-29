@@ -50,4 +50,30 @@ describe('GenerateReport suite identity', () => {
     expect(report.sections.stepResults[0].request.headers.Authorization).toBe('[REDACTED]');
     expect(report.sections.stepResults[0].response.data.password).toBe('[REDACTED]');
   });
+
+  it('serializes execution snapshots with lineage references but no secrets', async () => {
+    const run = makeRun({ stepResults: [{ status: 'Passed', startedAt: 1, completedAt: 2, executionSnapshot: { baseSnapshotId: 'base', request: { method: 'GET', url: 'x', headers: { Authorization: 'Bearer hidden' }, body: { password: 'hidden' } }, resolvedFields: [{ source: 'SECRET', reference: 'vault:key', fingerprint: 'abc' }] } }] });
+    const { useCase } = createUseCase(run); const report: any = await useCase.generate('run-1');
+    expect(JSON.stringify(report.sections.stepResults)).toContain('vault:key');
+    expect(JSON.stringify(report.sections.stepResults)).not.toContain('hidden');
+  });
+});
+
+it('retains step arrays for large evidence and never passes a failed continue-on-failure run', async () => {
+  const run = makeRun({ summary: { totalSteps: 1, passed: 0, failed: 1, skipped: 0, blocked: 0, duration: 1 }, stepResults: [{ status:'Failed', response:{body:'x'.repeat(200000)}, validations:[{status:'Failed'}], startedAt:1 }] });
+  const { useCase } = createUseCase(run);
+  const report = await useCase.generate(run.id);
+  expect(report.overallStatus).toBe('Failed');
+  expect(report.sections.stepResults).toHaveLength(1);
+  expect(report.sections.validationResults).toHaveLength(1);
+});
+
+it('regenerates cached legacy verdicts under the corrected report version', async () => {
+  const run = makeRun({ summary: {totalSteps:1,failed:1,passed:0,skipped:0,blocked:0,duration:1} });
+  const {useCase, repository} = createUseCase(run);
+  repository.findByExecutionRun.mockResolvedValue({id:'legacy-report',reportVersion:'1.0.0',overallStatus:'Passed'} as any);
+  const report = await useCase.generate(run.id);
+  expect(report.id).toBe('legacy-report');
+  expect(report.reportVersion).toBe('1.1.0');
+  expect(report.overallStatus).toBe('Failed');
 });

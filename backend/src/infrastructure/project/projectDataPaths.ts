@@ -3,6 +3,7 @@ import * as path from 'node:path';
 
 /** Subfolders under `data/<module>/` that hold per-project JSON stores. */
 export const PROJECT_DATA_MODULE_DIRS = [
+  'access',
   'apis',
   'environments',
   'requirements',

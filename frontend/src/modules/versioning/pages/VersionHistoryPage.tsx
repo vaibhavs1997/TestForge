@@ -1,3 +1,5 @@
+import { useClientPagination } from '../../../hooks/useClientPagination';
+import { ClientPageControls } from '../../../components/tables/ClientPageControls';
 // VersionHistoryPage - Displays version history for entities
 import { useState, useEffect, useCallback } from 'react';
 import { useVersions, useVersionComparison } from '../hooks';
@@ -5,8 +7,11 @@ import { versioningService } from '../services';
 import type { Version, EntityType } from '../types';
 import { useParams } from 'react-router-dom';
 import { AdminPageIntro } from '../../../components/shared/AdminPageIntro';
-import { WorkflowOptionalBanner } from '../../../components/shared/WorkflowOptionalBanner';
 import { PageEmpty, PageError, PageLoading } from '../../../components/shared/PageState';
+import { ConfirmDialog } from '../../../components/shared/ConfirmDialog';
+import { Button } from '../../../components/ui/Button';
+import { SelectField } from '../../../components/ui/SelectField';
+import { Trash2 } from 'lucide-react';
 
 export function VersionHistoryPage() {
   const { projectId } = useParams<{ projectId: string }>();
@@ -19,6 +24,8 @@ export function VersionHistoryPage() {
   const [version1, setVersion1] = useState('');
   const [version2, setVersion2] = useState('');
   const [selectedVersion, setSelectedVersion] = useState<Version | null>(null);
+  const [versionToDelete, setVersionToDelete] = useState<Version | null>(null);
+  const [deletingVersion, setDeletingVersion] = useState(false);
 
   const filteredVersions = versions.filter(v => {
     if (!selectedEntityType && !selectedEntityId) return true;
@@ -26,6 +33,8 @@ export function VersionHistoryPage() {
     if (selectedEntityId && v.entityId !== selectedEntityId) return false;
     return true;
   });
+
+  const listPage = useClientPagination([...filteredVersions].sort((a, b) => b.versionNumber - a.versionNumber));
 
   const handleRestore = async (versionId: string) => {
     if (!projectId) return;
@@ -37,6 +46,22 @@ export function VersionHistoryPage() {
     } catch (err) {
       console.error('Failed to restore version:', err);
       alert('Failed to restore version');
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!projectId || !versionToDelete) return;
+    setDeletingVersion(true);
+    try {
+      await versioningService.deleteVersion(projectId, versionToDelete.id);
+      if (selectedVersion?.id === versionToDelete.id) setSelectedVersion(null);
+      setVersionToDelete(null);
+      await refetch();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to delete version';
+      window.alert(message);
+    } finally {
+      setDeletingVersion(false);
     }
   };
 
@@ -79,23 +104,17 @@ export function VersionHistoryPage() {
   }
 
   return (
-    <div className="w-full max-w-none p-6">
-      {projectId && (
-        <WorkflowOptionalBanner
-          description="Restore or compare historical snapshots of entities. Use when you need to roll back a change."
-          projectId={projectId}
-        />
-      )}
+    <div className="w-full px-4 py-6 lg:px-8">
       <AdminPageIntro
         title="Version history"
         description="Browse versions by entity type, compare two snapshots, or restore a prior state."
       >
-        <button
+        <Button
+          size="md"
           onClick={() => setCompareMode(!compareMode)}
-          className="px-4 py-2 bg-primary text-white rounded hover:bg-primary/90 text-sm"
         >
           {compareMode ? 'Exit compare mode' : 'Compare versions'}
-        </button>
+        </Button>
       </AdminPageIntro>
 
       {/* Filters */}
@@ -103,21 +122,22 @@ export function VersionHistoryPage() {
         <div className="grid grid-cols-2 gap-4">
           <div>
             <label className="block text-sm font-medium mb-1">Entity Type</label>
-            <select
+            <SelectField
+              className="w-full"
               value={selectedEntityType}
-              onChange={(e) => setSelectedEntityType(e.target.value as EntityType | '')}
-              className="w-full px-3 py-2 border border-border bg-background text-text rounded"
-            >
-              <option value="">All Types</option>
-              <option value="Requirement">Requirement</option>
-              <option value="Knowledge">Knowledge</option>
-              <option value="Dataset">Dataset</option>
-              <option value="Assertion">Assertion</option>
-              <option value="TestSuite">Test Suite</option>
-              <option value="ExecutionProfile">Execution Profile</option>
-              <option value="ExecutionPlan">Execution Plan</option>
-              <option value="Report">Report</option>
-            </select>
+              onChange={(value) => setSelectedEntityType(value as EntityType | '')}
+              options={[
+                { value: '', label: 'All Types' },
+                { value: 'Requirement', label: 'Requirement' },
+                { value: 'Knowledge', label: 'Knowledge' },
+                { value: 'Dataset', label: 'Dataset' },
+                { value: 'Assertion', label: 'Assertion' },
+                { value: 'TestSuite', label: 'Test Suite' },
+                { value: 'ExecutionProfile', label: 'Execution Profile' },
+                { value: 'ExecutionPlan', label: 'Execution Plan' },
+                { value: 'Report', label: 'Report' },
+              ]}
+            />
           </div>
           <div>
             <label className="block text-sm font-medium mb-1">Entity ID</label>
@@ -139,41 +159,41 @@ export function VersionHistoryPage() {
           <div className="flex items-end gap-4">
             <div className="flex-1">
               <label className="block text-sm font-medium mb-1">Version 1 (Old)</label>
-              <select
+              <SelectField
+                className="w-full"
                 value={version1}
-                onChange={(e) => setVersion1(e.target.value)}
-                className="w-full px-3 py-2 border border-border bg-background text-text rounded"
-              >
-                <option value="">Select version</option>
-                {filteredVersions.map(v => (
-                  <option key={v.id} value={v.id}>
-                    v{v.versionNumber} - {v.entityType} ({v.entityId.slice(0, 8)}...)
-                  </option>
-                ))}
-              </select>
+                onChange={setVersion1}
+                options={[
+                  { value: '', label: 'Select version' },
+                  ...filteredVersions.map((version) => ({
+                    value: version.id,
+                    label: `v${version.versionNumber} - ${version.entityType} (${version.entityId.slice(0, 8)}...)`,
+                  })),
+                ]}
+              />
             </div>
             <div className="flex-1">
               <label className="block text-sm font-medium mb-1">Version 2 (New)</label>
-              <select
+              <SelectField
+                className="w-full"
                 value={version2}
-                onChange={(e) => setVersion2(e.target.value)}
-                className="w-full px-3 py-2 border border-border bg-background text-text rounded"
-              >
-                <option value="">Select version</option>
-                {filteredVersions.map(v => (
-                  <option key={v.id} value={v.id}>
-                    v{v.versionNumber} - {v.entityType} ({v.entityId.slice(0, 8)}...)
-                  </option>
-                ))}
-              </select>
+                onChange={setVersion2}
+                options={[
+                  { value: '', label: 'Select version' },
+                  ...filteredVersions.map((version) => ({
+                    value: version.id,
+                    label: `v${version.versionNumber} - ${version.entityType} (${version.entityId.slice(0, 8)}...)`,
+                  })),
+                ]}
+              />
             </div>
-            <button
+            <Button
+              size="md"
               onClick={handleCompare}
               disabled={comparing}
-              className="px-4 py-2 bg-primary text-white rounded hover:bg-primary/90 disabled:bg-background disabled:text-text-secondary"
             >
               {comparing ? 'Comparing...' : 'Compare'}
-            </button>
+            </Button>
           </div>
 
           {/* Comparison Results */}
@@ -223,9 +243,7 @@ export function VersionHistoryPage() {
           />
         ) : (
           <div className="divide-y divide-gray-200">
-            {filteredVersions
-              .sort((a, b) => b.versionNumber - a.versionNumber)
-              .map((version) => (
+            {listPage.items.map((version) => (
                 <div
                   key={version.id}
                   className="p-6 hover:bg-background transition-colors"
@@ -276,6 +294,17 @@ export function VersionHistoryPage() {
                       >
                         Restore
                       </button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-8 w-8 p-0 text-error hover:bg-error/10 hover:text-error"
+                        onClick={() => setVersionToDelete(version)}
+                        aria-label={`Delete version ${version.versionNumber}`}
+                        title="Delete version"
+                      >
+                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                      </Button>
                     </div>
                   </div>
                 </div>
@@ -283,6 +312,18 @@ export function VersionHistoryPage() {
           </div>
         )}
       </div>
+
+      <ClientPageControls {...listPage} />
+      <ConfirmDialog
+        open={!!versionToDelete}
+        title="Delete version"
+        message={`Delete version ${versionToDelete ? `v${versionToDelete.versionNumber}` : ''} of ${versionToDelete?.entityType || 'this entity'}? This cannot be undone.`}
+        confirmLabel="Delete version"
+        variant="destructive"
+        isLoading={deletingVersion}
+        onConfirm={handleDelete}
+        onCancel={() => { if (!deletingVersion) setVersionToDelete(null); }}
+      />
     </div>
   );
 }

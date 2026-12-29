@@ -1,0 +1,15 @@
+pipeline {
+  agent any
+  stages {
+    stage('TestForge') {
+      steps {
+        withCredentials([string(credentialsId: 'testforge-token', variable: 'TESTFORGE_TOKEN')]) {
+          sh 'node scripts/testforge.mjs run --project "$TF_PROJECT" --suite "$TF_SUITE" --report junit --output report.xml'
+        }
+      }
+    }
+  }
+  post {
+    always { junit allowEmptyResults: true, testResults: 'report.xml' }
+  }
+}

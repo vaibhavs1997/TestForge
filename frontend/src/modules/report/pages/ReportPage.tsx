@@ -8,14 +8,16 @@ import { Badge } from '../../../components/ui/Badge';
 import { SearchBar } from '../../../components/shared/SearchBar';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import { ConfirmDialog } from '../../../components/shared/ConfirmDialog';
-import { FileText, Download, Plus, CheckCircle, XCircle, AlertTriangle, Eye, Trash2, FileDown, Clock } from 'lucide-react';
+import { FileText, Download, Plus, CheckCircle, XCircle, AlertTriangle, Eye, Trash2, FileDown } from 'lucide-react';
 
 // Hooks
 import { useReports } from '../hooks';
 import { useRequirements } from '../../requirements/hooks';
 import { useExecution } from '../../execution/hooks';
-import { downloadJsonFile, downloadTextFile } from '../../../utils/downloadFile';
+import { downloadJsonFile } from '../../../utils/downloadFile';
 import { Toast } from '../../../components/shared/Toast';
+import { ProjectContextMissing } from '../../../components/shared/ProjectContextMissing';
+import { createSafeHtmlReport } from '../utils/safeHtmlReport';
 
 // Types
 import type { Report, ReportStatus } from '../types';
@@ -48,7 +50,7 @@ const getStatusIcon = (status: ReportStatus) => {
 export const ReportPage: React.FC<ReportPageProps> = () => {
   const navigate = useNavigate();
   const { projectId: routeProjectId } = useParams<{ projectId: string }>();
-  const projectId = routeProjectId || '1';
+  const projectId = routeProjectId;
   const { reports: queriedReports, isLoading, isError, error, generateReportAsync, deleteReport, isGenerating, isDeleting } = useReports(projectId);
   const { runs: queriedRuns } = useExecution(projectId);
   const { requirements: queriedRequirements } = useRequirements(projectId);
@@ -64,7 +66,6 @@ export const ReportPage: React.FC<ReportPageProps> = () => {
 
   const [search, setSearch] = React.useState('');
   const [statusFilter, setStatusFilter] = React.useState<string>('all');
-  const [suiteFilter, setSuiteFilter] = React.useState<string>('all');
   const [dateFilter, setDateFilter] = React.useState<string>('');
   const [generateOpen, setGenerateOpen] = React.useState(false);
   const [executionRunId, setExecutionRunId] = React.useState('');
@@ -90,16 +91,10 @@ export const ReportPage: React.FC<ReportPageProps> = () => {
         reqTitle.includes(term) ||
         overviewTitle.includes(term);
       const matchesStatus = statusFilter === 'all' || report.overallStatus === statusFilter;
-      const matchesSuite = suiteFilter === 'all' || (report.suiteId === suiteFilter);
       const matchesDate = !dateFilter || new Date(report.generatedAt).toLocaleDateString().includes(dateFilter);
-      return matchesSearch && matchesStatus && matchesSuite && matchesDate;
+      return matchesSearch && matchesStatus && matchesDate;
     });
-  }, [search, statusFilter, suiteFilter, dateFilter, reports, requirementTitleById]);
-
-  const uniqueSuites = React.useMemo(() => {
-    const suites = reports.filter(r => r.suiteId).map(r => ({ id: r.suiteId!, name: r.suiteId! }));
-    return [...new Map(suites.map(s => [s.id, s])).values()];
-  }, [reports]);
+  }, [search, statusFilter, dateFilter, reports, requirementTitleById]);
 
   const totalPassed = reports.filter(r => r.overallStatus === 'Passed').length;
   const totalFailed = reports.filter(r => r.overallStatus === 'Failed').length;
@@ -111,7 +106,7 @@ export const ReportPage: React.FC<ReportPageProps> = () => {
   );
 
   const handleGenerateReport = async () => {
-    if (!executionRunId.trim()) return;
+    if (!projectId || !executionRunId.trim()) return;
     try {
       const report = await generateReportAsync({ projectId, executionRunId: executionRunId.trim() });
       setExecutionRunId('');
@@ -140,11 +135,32 @@ export const ReportPage: React.FC<ReportPageProps> = () => {
     setToastOpen(true);
   };
 
-  const handleExportReportHtml = (report: Report) => {
-    const title = report.sections?.overview?.title || report.id;
-    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"/><title>${title}</title></head><body><h1>${title}</h1><pre>${JSON.stringify(report, null, 2)}</pre></body></html>`;
-    downloadTextFile(`report-${report.id.slice(0, 8)}.html`, html, 'text/html');
+  const handleDownloadReportPdf = (report: Report) => {
+    // Browsers can create a real PDF through their native print-to-PDF flow;
+    // opening it from the click handler also avoids popup blocking. The user
+    // can choose "Save to PDF" in the print dialog.
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) {
+      setToastMessage('Allow popups to download the PDF');
+      setToastType('error');
+      setToastOpen(true);
+      return;
+    }
+    printWindow.document.open();
+    printWindow.document.write(createSafeHtmlReport(report));
+    printWindow.document.close();
+    let printed = false;
+    const print = () => {
+      if (printed) return;
+      printed = true;
+      printWindow.focus();
+      printWindow.print();
+    };
+    printWindow.addEventListener('load', print, { once: true });
+    window.setTimeout(print, 250);
   };
+
+  if (!projectId) return <ProjectContextMissing />;
 
   const handleDeleteReport = () => {
     if (!deleteReportItem) return;
@@ -168,26 +184,6 @@ export const ReportPage: React.FC<ReportPageProps> = () => {
 
   return (
     <div className='w-full max-w-none px-4 py-8'>
-      {/* Page Header */}
-      <div className='mb-6 flex items-center justify-between'>
-        <div>
-          <h1 className='text-2xl font-bold text-text'>Test reports</h1>
-          <p className='mt-1 text-sm text-text-secondary'>
-            Outcomes from test runs — export or post to Jira when a requirement is linked.
-          </p>
-        </div>
-        <div className='flex items-center gap-3'>
-          <Button variant='outline' onClick={handleExportAll}>
-            <Download className='mr-2 h-4 w-4' />
-            Export All
-          </Button>
-          <Button onClick={() => setGenerateOpen(true)}>
-            <Plus className='mr-2 h-4 w-4' />
-            Generate Report
-          </Button>
-        </div>
-      </div>
-
       {/* Summary Cards */}
       <div className='mb-8 grid grid-cols-1 gap-4 sm:grid-cols-4'>
         <Card>
@@ -260,12 +256,6 @@ export const ReportPage: React.FC<ReportPageProps> = () => {
               { value: 'Completed', label: 'Completed' },
             ]}
           />
-          <SelectField
-            value={suiteFilter}
-            onChange={setSuiteFilter}
-            hideSelectedOption
-            options={[{ value: 'all', label: 'All Suites' }, ...uniqueSuites.map((suite) => ({ value: suite.id, label: suite.name }))]}
-          />
           <input
             type='text'
             placeholder='Date filter'
@@ -273,6 +263,16 @@ export const ReportPage: React.FC<ReportPageProps> = () => {
             onChange={(e) => setDateFilter(e.target.value)}
             className='rounded-lg border border-border bg-background px-3 py-1.5 text-sm text-text'
           />
+        </div>
+        <div className='flex items-center gap-2'>
+          <Button variant='outline' onClick={handleExportAll}>
+            <Download className='mr-2 h-4 w-4' />
+            Export All
+          </Button>
+          <Button onClick={() => setGenerateOpen(true)}>
+            <Plus className='mr-2 h-4 w-4' />
+            Generate Report
+          </Button>
         </div>
       </div>
 
@@ -340,7 +340,7 @@ export const ReportPage: React.FC<ReportPageProps> = () => {
                           <Button variant='ghost' size='sm' className='h-8 w-8 p-0' onClick={() => handleViewReport(report)} title='View'>
                             <Eye className='h-4 w-4' />
                           </Button>
-                          <Button variant='ghost' size='sm' className='h-8 w-8 p-0' title='Export HTML' onClick={() => handleExportReportHtml(report)}>
+                          <Button variant='ghost' size='sm' className='h-8 w-8 p-0' title='Download PDF' onClick={() => handleDownloadReportPdf(report)}>
                             <FileDown className='h-4 w-4' />
                           </Button>
                           <Button variant='ghost' size='sm' className='h-8 w-8 p-0' onClick={() => { setDeleteReportItem(report); setDeleteOpen(true); }} title='Delete'>
@@ -359,8 +359,8 @@ export const ReportPage: React.FC<ReportPageProps> = () => {
 
       {/* Generate Report Modal */}
       {generateOpen && (
-        <div className='fixed inset-0 z-50 flex items-center justify-center bg-black/50'>
-          <Card className='w-full max-w-lg'>
+        <div className='app-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/50'>
+          <Card className='app-modal-panel w-full max-w-lg'>
             <CardContent className='p-6 space-y-4'>
               <div>
                 <h3 className='text-lg font-semibold text-text'>Generate Report</h3>

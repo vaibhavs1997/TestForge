@@ -12,6 +12,7 @@ export class ColumnController {
     async listColumns(req: Request, res: Response): Promise<void> {
         const { datasetId } = req.query;
         const columns = await this.listColumnsUseCase.execute({
+            projectId: req.params.projectId,
             datasetId: datasetId as string | undefined,
         });
         res.status(200).json(createSuccessResponse(columns));

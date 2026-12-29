@@ -1,3 +1,4 @@
+import type { StoredEntity } from '../persistence/WorkspaceStore.js';
 // VersionRepository - Infrastructure implementation for Versioning Framework
 // Uses in-memory storage. Can be swapped for DB implementation.
 
@@ -9,6 +10,14 @@ export class InMemoryVersionRepository implements VersionRepository {
 
   private getEntityKey(entityType: string, entityId: string): string {
     return `${entityType}:${entityId}`;
+  }
+
+  storedEntities(): StoredEntity[] {
+    return Array.from(this.versions.values(), entity => ({ slot: 'versions', entity }));
+  }
+
+  async restoreEntities(rows: StoredEntity[]) {
+    for (const row of rows) await this.create(row.entity as VersionEntity);
   }
 
   async create(version: VersionEntity): Promise<VersionEntity> {
@@ -25,6 +34,17 @@ export class InMemoryVersionRepository implements VersionRepository {
 
   async findById(id: string): Promise<VersionEntity | null> {
     return this.versions.get(id) || null;
+  }
+
+  async delete(id: string): Promise<boolean> {
+    const version = this.versions.get(id);
+    if (!version) return false;
+
+    this.versions.delete(id);
+    const entityKey = this.getEntityKey(version.entityType, version.entityId);
+    const versionIds = this.entityVersions.get(entityKey) || [];
+    this.entityVersions.set(entityKey, versionIds.filter((versionId) => versionId !== id));
+    return true;
   }
 
   async findByProject(projectId: string): Promise<VersionEntity[]> {

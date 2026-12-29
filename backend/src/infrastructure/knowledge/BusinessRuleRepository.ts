@@ -1,8 +1,7 @@
+import { workspaceDirectories, readJsonArray, writeJsonArray } from '../persistence/WorkspaceStore.js';
 // BusinessRuleRepository - File-based repository implementation for Business Rules
-import * as fs from 'fs';
 import * as path from 'path';
 import { BusinessRule } from '../../domain/knowledge/BusinessRuleEntity.js';
-import { readJsonArray, writeJsonArray } from '../persistence/JsonFileStore.js';
 
 function getDataRoot(): string {
   return path.join(process.cwd(), 'data', 'knowledge');
@@ -17,15 +16,7 @@ export class BusinessRuleRepository {
     return path.join(this.getProjectDir(projectId), fileName);
   }
 
-  private ensureProjectDir(projectId: string): void {
-    const dir = this.getProjectDir(projectId);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-  }
-
   async create(rule: BusinessRule): Promise<BusinessRule> {
-    this.ensureProjectDir(rule.projectId);
     const filePath = this.getFilePath(rule.projectId, 'business-rules.json');
     const items = await this.readItems(filePath);
     items.push(rule);
@@ -34,7 +25,7 @@ export class BusinessRuleRepository {
   }
 
   async update(id: string, data: Partial<BusinessRule>): Promise<BusinessRule> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const filePath = this.getFilePath(projectId, 'business-rules.json');
       const items = await this.readItems(filePath);
@@ -50,7 +41,7 @@ export class BusinessRuleRepository {
   }
 
   async delete(id: string): Promise<void> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const filePath = this.getFilePath(projectId, 'business-rules.json');
       const items = await this.readItems(filePath);
@@ -63,7 +54,7 @@ export class BusinessRuleRepository {
   }
 
   async findById(id: string): Promise<BusinessRule | null> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const filePath = this.getFilePath(projectId, 'business-rules.json');
       const items = await this.readItems(filePath);
@@ -85,7 +76,7 @@ export class BusinessRuleRepository {
   }
 
   async list(): Promise<BusinessRule[]> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     const allItems: BusinessRule[] = [];
     for (const projectId of projectIds) {
       const filePath = this.getFilePath(projectId, 'business-rules.json');
@@ -93,14 +84,6 @@ export class BusinessRuleRepository {
       allItems.push(...items);
     }
     return allItems;
-  }
-
-  private listProjectIds(): string[] {
-    if (!fs.existsSync(getDataRoot())) return [];
-    return fs.readdirSync(getDataRoot()).filter((name) => {
-      const fullPath = path.join(getDataRoot(), name);
-      return fs.statSync(fullPath).isDirectory();
-    });
   }
 
   private async readItems(filePath: string): Promise<BusinessRule[]> {

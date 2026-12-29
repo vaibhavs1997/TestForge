@@ -1,10 +1,15 @@
-import React from 'react';
+import React, { lazy, Suspense } from 'react';
 import { Routes, Route, NavLink, useLocation, useParams } from 'react-router-dom';
 import { Archive, BarChart3, CheckCircle2, ClipboardList, ShieldCheck } from 'lucide-react';
-import { RequirementsPage } from '../../requirements/pages/RequirementsPage';
-import { AnalysisPage } from '../../analysis/pages/AnalysisPage';
-import { AssertionLibraryPage } from '../../assertion/pages/AssertionLibraryPage';
+
+
+
 import { projectModulePath } from '../../../routes/paths';
+import { ProjectContextMissing } from '../../../components/shared/ProjectContextMissing';
+
+const RequirementsPage = lazy(() => import('../../requirements/pages/RequirementsPage'));
+const AnalysisPage = lazy(() => import('../../analysis/pages/AnalysisPage').then(m => ({ default: m.AnalysisPage })));
+const AssertionLibraryPage = lazy(() => import('../../assertion/pages/AssertionLibraryPage').then(m => ({ default: m.AssertionLibraryPage })));
 
 interface RequirementsWorkspaceProps {
   projectId: string;
@@ -22,14 +27,16 @@ const SUB_NAV_ITEMS = [
 export const RequirementsWorkspace: React.FC<RequirementsWorkspaceProps> = ({ projectId }) => {
   const location = useLocation();
   const { projectId: routeProjectId } = useParams<{ projectId: string }>();
-  const activeProjectId = projectId || routeProjectId || '1';
+  const activeProjectId = projectId || routeProjectId;
+
+  if (!activeProjectId) return <ProjectContextMissing />;
 
   const subPath = location.pathname.replace(projectModulePath(activeProjectId, 'requirements'), '');
   const activeSub = subPath === '' || subPath === '/' ? '' : subPath;
 
   return (
-    <div className='flex h-full min-h-0 flex-row bg-background'>
-      <aside className='w-[300px] shrink-0 p-4' aria-label='Requirements navigation'>
+    <div className='flex h-full min-h-0 flex-col gap-4 bg-background lg:h-[calc(100vh-4rem)] lg:flex-row lg:overflow-hidden'>
+      <aside className='w-full shrink-0 p-4 lg:h-full lg:w-[300px]' aria-label='Requirements navigation'>
         <div className='flex h-full min-h-[520px] flex-col overflow-hidden rounded-2xl border border-border bg-surface p-4 shadow-xl'>
           <div className='flex items-center gap-2 border-b border-border pb-4'>
             <ClipboardList className='h-5 w-5 text-primary' aria-hidden />
@@ -66,8 +73,10 @@ export const RequirementsWorkspace: React.FC<RequirementsWorkspaceProps> = ({ pr
           </div>
         </div>
       </aside>
-      <main className='min-w-0 flex-1 overflow-y-auto'>
-      <div className='h-full min-w-0'>
+      {/* On desktop, only this content pane scrolls; the explorer stays static. */}
+      <main className='min-w-0 flex-1 scrollbar-none lg:h-full lg:overflow-y-auto'>
+      <div className='min-w-0'>
+        <Suspense fallback={<p role="status">Loading requirements workspace...</p>}>
         <Routes key={location.pathname}>
           <Route path='/' element={<RequirementsPage section='requirements' />} />
           <Route path='approved' element={<RequirementsPage section='approved' />} />
@@ -76,6 +85,7 @@ export const RequirementsWorkspace: React.FC<RequirementsWorkspaceProps> = ({ pr
           <Route path='assertions' element={<AssertionLibraryPage />} />
           <Route path='*' element={<RequirementsPage section='requirements' />} />
         </Routes>
+        </Suspense>
       </div>
       </main>
     </div>

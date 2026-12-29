@@ -76,13 +76,13 @@ export const CreateProjectModal = ({ open, onClose, onSave, existingProjects = [
 
   return (
     <div
-      className='fixed inset-0 z-50 flex items-center justify-center bg-black/50'
+      className='app-modal-backdrop fixed inset-0 z-50 flex items-center justify-center'
       onClick={onClose}
       role='dialog'
       aria-modal='true'
       aria-labelledby='create-project-title'
     >
-      <Card className='mx-4 w-full max-w-lg' onClick={(e) => e.stopPropagation()}>
+      <Card className='app-modal-panel mx-4 w-full max-w-lg' onClick={(e) => e.stopPropagation()}>
         <CardHeader>
           <div className='flex items-center justify-between'>
             <CardTitle id='create-project-title'>Create New Project</CardTitle>

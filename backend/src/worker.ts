@@ -1,0 +1,42 @@
+import { checkAuditStorage } from './infrastructure/audit/AuditHealth.js';
+import { acquireWorkerStorageLock } from './infrastructure/persistence/RuntimeStorageLock.js';
+import './config/bootstrapEnv.js';
+import { container } from './application/ApplicationContainer.js';
+import { executionRole, workerConcurrency } from './application/jobs/ExecutionRole.js';
+import { validateConfig } from './config.js';
+import { checkProjectDatabase } from './infrastructure/project/ProjectMigration.js';
+import { logger } from './infrastructure/logging/Logger.js';
+import { disconnectMongo } from './infrastructure/auth/mongoClient.js';
+
+async function main() {
+  validateConfig();
+  await checkAuditStorage(container.projectDatabase);
+  if (executionRole(process.env) !== 'worker' || !container.projectDatabase) {
+    throw new Error('Worker requires the worker execution role and PostgreSQL.');
+  }
+  const concurrency = workerConcurrency(process.env);
+  const releaseStorage = await acquireWorkerStorageLock();
+  const db = container.projectDatabase;
+  await checkProjectDatabase(db, true);
+  const version = (await db.query('SELECT version FROM testforge.project_registry')).rows[0]?.version;
+  if (version !== 3) throw new Error('Worker requires registry version 3.');
+  await container.workspaceStore.initialize();
+  await container.jobStorage.initialize();
+  const { DurableJobWorker } = await import('./application/jobs/DurableJobWorker.js');
+  const worker = new DurableJobWorker(container.durableJobRepository, container.executeSuite, concurrency, 30000, id => container.executePlan.cancel(id));
+  worker.start();
+  logger.info('Execution worker started.');
+  let stopping = false;
+  const stop = async () => {
+    if (stopping) return;
+    stopping = true;
+    await worker.stop();
+    await disconnectMongo();
+    await db.close();
+    await releaseStorage();
+    process.exit(0);
+  };
+  process.on('SIGTERM', () => void stop().catch(() => process.exit(1)));
+  process.on('SIGINT', () => void stop().catch(() => process.exit(1)));
+}
+main().catch(() => { logger.error('Execution worker startup failed. Check role, storage and configuration.'); process.exit(1); });

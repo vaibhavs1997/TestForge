@@ -3,8 +3,9 @@
  * API isolation is enforced by the backend (JWT / API key).
  */
 
-const JWT_STORAGE_KEY = 'testforge_auth_jwt';
 const ANON_ID_KEY = 'testforge_anon_id';
+const JWT_SESSION_KEY = 'testforge_jwt';
+let inMemoryJwt: string | null = null;
 
 function decodeJwtPayload(token: string): Record<string, unknown> | null {
   try {
@@ -18,19 +19,27 @@ function decodeJwtPayload(token: string): Record<string, unknown> | null {
 }
 
 export function getStoredJwt(): string | null {
+  if (inMemoryJwt) return inMemoryJwt;
   if (typeof window === 'undefined') return null;
-  const fromStorage = localStorage.getItem(JWT_STORAGE_KEY)?.trim();
-  if (fromStorage) return fromStorage;
-  const fromEnv = import.meta.env.VITE_AUTH_JWT?.trim();
-  return fromEnv || null;
+
+  try {
+    inMemoryJwt = window.sessionStorage.getItem(JWT_SESSION_KEY)?.trim() || null;
+  } catch {
+    // Privacy settings can deny browser storage. The in-memory session remains
+    // usable in that case, but it cannot survive a page refresh.
+  }
+  return inMemoryJwt;
 }
 
 export function setStoredJwt(token: string | null): void {
+  inMemoryJwt = token?.trim() || null;
   if (typeof window === 'undefined') return;
-  if (token) {
-    localStorage.setItem(JWT_STORAGE_KEY, token);
-  } else {
-    localStorage.removeItem(JWT_STORAGE_KEY);
+
+  try {
+    if (inMemoryJwt) window.sessionStorage.setItem(JWT_SESSION_KEY, inMemoryJwt);
+    else window.sessionStorage.removeItem(JWT_SESSION_KEY);
+  } catch {
+    // Keep the active in-memory session when session storage is unavailable.
   }
 }
 
@@ -62,8 +71,6 @@ export function getScopedStorageKey(base: string): string {
 export function getAuthAuthorizationHeader(): string | undefined {
   const jwt = getStoredJwt();
   if (jwt) return `Bearer ${jwt}`;
-  const apiKey = import.meta.env.VITE_API_KEY?.trim();
-  if (apiKey) return `Bearer ${apiKey}`;
   return undefined;
 }
 

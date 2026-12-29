@@ -1,9 +1,8 @@
+import { workspaceDirectories, readJsonArray, writeJsonArray, updateJsonArray } from '../persistence/WorkspaceStore.js';
 // EnvironmentRepository - File-based repository implementation
-import * as fs from 'fs';
 import * as path from 'path';
 import { randomUUID } from 'node:crypto';
 import { EnvironmentEntity, normalizeEnvironmentTier, type EnvironmentExecutionPolicy, type EnvironmentTier } from '../../domain/environment/EnvironmentEntity.js';
-import { readJsonArray, writeJsonArray, updateJsonArray } from '../persistence/JsonFileStore.js';
 
 function getDataRoot(): string {
   return path.join(process.cwd(), 'data', 'environments');
@@ -18,15 +17,7 @@ export class EnvironmentRepository {
     return path.join(this.getProjectDir(projectId), 'environments.json');
   }
 
-  private ensureProjectDir(projectId: string): void {
-    const dir = this.getProjectDir(projectId);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-  }
-
   async create(environment: EnvironmentEntity): Promise<EnvironmentEntity> {
-    this.ensureProjectDir(environment.projectId);
     const filePath = this.getEnvironmentsFilePath(environment.projectId);
     const environments = await this.readEnvironments(environment.projectId);
     environments.push(environment);
@@ -35,7 +26,7 @@ export class EnvironmentRepository {
   }
 
   async update(id: string, data: Partial<EnvironmentEntity>): Promise<EnvironmentEntity> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const environments = await this.readEnvironments(projectId);
       const index = environments.findIndex(e => e.id === id);
@@ -51,7 +42,7 @@ export class EnvironmentRepository {
   }
 
   async delete(id: string): Promise<void> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const environments = await this.readEnvironments(projectId);
       const filtered = environments.filter(e => e.id !== id);
@@ -64,7 +55,7 @@ export class EnvironmentRepository {
   }
 
   async findById(id: string): Promise<EnvironmentEntity | null> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const environments = await this.readEnvironments(projectId);
       const environment = environments.find(e => e.id === id);
@@ -114,7 +105,6 @@ export class EnvironmentRepository {
       return { created: 0, updated: 0, environments: [] };
     }
 
-    this.ensureProjectDir(projectId);
     const filePath = this.getEnvironmentsFilePath(projectId);
     let created = 0;
     let updated = 0;
@@ -190,21 +180,13 @@ export class EnvironmentRepository {
   }
 
   async list(): Promise<EnvironmentEntity[]> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     const allEnvironments: EnvironmentEntity[] = [];
     for (const projectId of projectIds) {
       const environments = await this.readEnvironments(projectId);
       allEnvironments.push(...environments);
     }
     return allEnvironments;
-  }
-
-  private listProjectIds(): string[] {
-    if (!fs.existsSync(getDataRoot())) return [];
-    return fs.readdirSync(getDataRoot()).filter(name => {
-      const fullPath = path.join(getDataRoot(), name);
-      return fs.statSync(fullPath).isDirectory();
-    });
   }
 
   private async readEnvironments(projectId: string): Promise<EnvironmentEntity[]> {

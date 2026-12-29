@@ -1,3 +1,5 @@
+import { useClientPagination } from '../../../hooks/useClientPagination';
+import { ClientPageControls } from '../../../components/tables/ClientPageControls';
 // External libraries
 import React from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
@@ -11,6 +13,7 @@ import { ConfirmDialog } from '../../../components/shared/ConfirmDialog';
 import { useSuites } from '../hooks';
 import { projectStore } from '../../../store/projectStore';
 import { WorkflowOptionalBanner } from '../../../components/shared/WorkflowOptionalBanner';
+import { ProjectContextMissing } from '../../../components/shared/ProjectContextMissing';
 import type { TestSuite, TestSuiteFormData, SuiteExecutionPolicy, SuiteStatus } from '../types';
 import { FlaskConical, Plus, Copy, Archive, Trash2, GripVertical, ChevronUp, ChevronDown, Clock, Layers, Play } from 'lucide-react';
 
@@ -22,7 +25,12 @@ export const SuitePage: React.FC<SuitePageProps> = () => {
   const navigate = useNavigate();
   const { projectId: routeProjectId } = useParams<{ projectId: string }>();
   const selectedProjectId = projectStore((state) => state.selectedProjectId);
-  const projectId = routeProjectId ?? selectedProjectId ?? '1';
+  const projectId = routeProjectId ?? selectedProjectId;
+  if (!projectId) return <ProjectContextMissing />;
+  return <SuitePageContent navigate={navigate} projectId={projectId} />;
+};
+
+const SuitePageContent: React.FC<{ projectId: string; navigate: ReturnType<typeof useNavigate> }> = ({ projectId, navigate }) => {
   const { suites, isLoading, create, update, remove, addExecutionPlan, removeExecutionPlan, reorderExecutionPlans, executeAsync, isExecuting } = useSuites(projectId);
 
   const [search, setSearch] = React.useState('');
@@ -55,7 +63,9 @@ export const SuitePage: React.FC<SuitePageProps> = () => {
     });
   }, [search, suites]);
 
-  const getStatusBadge = (status: SuiteStatus) => {
+  const listPage = useClientPagination(filteredSuites);
+
+    const getStatusBadge = (status: SuiteStatus) => {
     const variants: Record<SuiteStatus, 'success' | 'warning' | 'secondary'> = {
       'Active': 'success',
       'Draft': 'secondary',
@@ -165,7 +175,7 @@ export const SuitePage: React.FC<SuitePageProps> = () => {
   };
 
   return (
-    <div className='mx-auto max-w-7xl px-4 py-8'>
+    <div className='w-full px-4 py-8 lg:px-8'>
       <WorkflowOptionalBanner
         projectId={projectId}
         description="Suites group execution plans for batch or scheduled runs. Running from Requirements → Run tests does not require a suite."
@@ -229,7 +239,7 @@ export const SuitePage: React.FC<SuitePageProps> = () => {
                     </tr>
                   </thead>
                   <tbody className='divide-y divide-border'>
-                    {filteredSuites.map((suite) => (
+                    {listPage.items.map((suite) => (
                       <tr
                         key={suite.id}
                         className={`hover:bg-surface transition-colors cursor-pointer ${
@@ -280,7 +290,8 @@ export const SuitePage: React.FC<SuitePageProps> = () => {
           </CardContent>
         </Card>
 
-        {/* Right Panel - Suite Details */}
+        <ClientPageControls {...listPage} />
+      {/* Right Panel - Suite Details */}
         {selectedSuite && (
           <Card className='lg:col-span-1'>
             <CardHeader>
@@ -386,8 +397,8 @@ export const SuitePage: React.FC<SuitePageProps> = () => {
 
       {/* Create Suite Modal */}
       {createOpen && (
-        <div className='fixed inset-0 z-50 flex items-center justify-center bg-black/50'>
-          <Card className='w-full max-w-lg'>
+        <div className='app-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/50'>
+          <Card className='app-modal-panel w-full max-w-lg'>
             <CardHeader>
               <CardTitle>Create Test Suite</CardTitle>
               <CardDescription>Create a reusable collection of execution plans.</CardDescription>

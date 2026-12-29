@@ -39,3 +39,27 @@ describe('TestDataResolutionService failure messages', () => {
     );
   });
 });
+
+it('resolves selected generators and project-owned dataset values for API requests', async () => {
+  const rule = (path: string, valueStrategy: string, sourceReference: object) => ({
+    input: { path, location: 'BODY', operationId: 'op' }, status: 'ACCEPTED', required: true,
+    valueStrategy, sourceReference, changeScope: 'EACH_REQUEST',
+  });
+  const rules = [
+    rule('contact', 'GENERATE', { generator: 'email' }),
+    rule('enabled', 'GENERATE', { generator: 'boolean' }),
+    rule('buyer', 'DATASET', { datasetId: 'customers', field: 'name' }),
+  ];
+  const service = new TestDataResolutionService(
+    { findByProjectAndOperation: async () => [] } as any,
+    { list: async () => [{ projectId: 'p', id: 'row', values: { name: 'Ada' } }] } as any,
+    { findById: async () => ({ projectId: 'p' }) } as any,
+    {} as any, {} as any, {} as any, { findByProject: async () => rules } as any,
+  );
+  const values = await service.resolveRequestFields('p', 's', 'op', context);
+  expect(values.contact.value).toMatch(/@example[.]com$/);
+  expect(typeof values.enabled.value).toBe('boolean');
+  expect(values.buyer.value).toBe('Ada');
+  const other = await service.resolveRequestFields('other', 's', 'op', context);
+  expect(other.buyer.value).toBeUndefined();
+});

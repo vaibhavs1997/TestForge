@@ -4,8 +4,10 @@ import type { MappingProvenance, MappingState, TestDesignEntity } from '../../do
 import {
   getOperationMatchDiagnostics,
   mappingConfidencePercent,
+  operationHasRequestPayload,
   pickOperationForCategory,
   rankOperationsForRequirement,
+  requirementNeedsRequestPayload,
 } from './RequirementOperationMatcher.js';
 import type { StrategyCategory } from '../../domain/requirements/TestStrategyEntity.js';
 
@@ -16,11 +18,12 @@ export interface MappingDecision {
   state: MappingState;
   confidence: number;
 }
+export interface KnowledgeMappingContext { knowledgeFlows?: any[]; businessRules?: any[] }
 
 /** Single authority for primary endpoint candidate selection and validation. */
 export class RequirementEndpointMappingService {
-  rankCandidates(requirement: RequirementEntity, operations: ApiOperationEntity[], max = 8, additionalOperationIds: string[] = []): OperationCandidate[] {
-    const ranked = rankOperationsForRequirement(requirement, operations);
+  rankCandidates(requirement: RequirementEntity, operations: ApiOperationEntity[], max = 8, additionalOperationIds: string[] = [], knowledge?: KnowledgeMappingContext): OperationCandidate[] {
+    const ranked = rankOperationsForRequirement(this.withKnowledge(requirement, knowledge), operations);
     const scoreById = new Map(ranked.map((operation, index) => [operation.id, Math.max(0, ranked.length - index)]));
     const ordered: ApiOperationEntity[] = [];
     const add = (id: string) => {
@@ -48,9 +51,9 @@ export class RequirementEndpointMappingService {
     acceptanceCriterionId?: string,
     scenarioContext?: string,
     max = 8,
-    additionalOperationIds: string[] = [],
+    additionalOperationIds: string[] = [], knowledge?: KnowledgeMappingContext,
   ): OperationCandidate[] {
-    if (!acceptanceCriterionId) return this.rankCandidates(requirement, operations, max, additionalOperationIds);
+    if (!acceptanceCriterionId) return this.rankCandidates(requirement, operations, max, additionalOperationIds, knowledge);
     const criterion = requirement.acceptanceCriteria?.find((item) => item.id === acceptanceCriterionId);
     if (!criterion) return this.rankCandidates(requirement, operations, max, additionalOperationIds);
     const scopedRequirement = {
@@ -58,7 +61,14 @@ export class RequirementEndpointMappingService {
       description: [requirement.description, scenarioContext].filter(Boolean).join(' '),
       acceptanceCriteria: [criterion],
     } as RequirementEntity;
-    return this.rankCandidates(scopedRequirement, operations, max, additionalOperationIds);
+    return this.rankCandidates(scopedRequirement, operations, max, additionalOperationIds, knowledge);
+  }
+
+  private withKnowledge(requirement: RequirementEntity, knowledge?: KnowledgeMappingContext): RequirementEntity {
+    const entries = [...(knowledge?.knowledgeFlows || []), ...(knowledge?.businessRules || [])];
+    if (!entries.length) return requirement;
+    const context = entries.map((item) => [item.name, item.title, item.description, item.summary, item.rule].filter(Boolean).join(' ')).filter(Boolean).join(' ');
+    return context ? { ...requirement, description: `${requirement.description || ''} Knowledge context: ${context}` } as RequirementEntity : requirement;
   }
 
   validateOperation(operationId: string | undefined, candidates: ApiOperationEntity[], operations: ApiOperationEntity[]): boolean {
@@ -78,30 +88,37 @@ export class RequirementEndpointMappingService {
     return this.confidence(scopedRequirement, operations);
   }
 
-  resolveFallback(requirement: RequirementEntity, operations: ApiOperationEntity[], category: StrategyCategory, acceptanceCriterionId?: string, scenarioContext?: string): MappingDecision {
-    const candidates = this.rankCandidatesForScenario(requirement, operations, acceptanceCriterionId, scenarioContext);
+  resolveFallback(requirement: RequirementEntity, operations: ApiOperationEntity[], category: StrategyCategory, acceptanceCriterionId?: string, scenarioContext?: string, knowledge?: KnowledgeMappingContext): MappingDecision {
+    const candidates = this.rankCandidatesForScenario(requirement, operations, acceptanceCriterionId, scenarioContext, 8, [], knowledge);
     const scopedRequirement = acceptanceCriterionId && requirement.acceptanceCriteria?.some((item) => item.id === acceptanceCriterionId)
       ? ({ ...requirement, acceptanceCriteria: [requirement.acceptanceCriteria.find((item) => item.id === acceptanceCriterionId)!], description: [requirement.description, scenarioContext].filter(Boolean).join(' ') } as RequirementEntity)
       : requirement;
     const operationId = pickOperationForCategory(scopedRequirement, candidates.length ? candidates : operations, category);
     const confidence = this.confidence(scopedRequirement, operations);
+    const diagnostics = getOperationMatchDiagnostics(scopedRequirement, operations);
     return {
       operationId: operationId || '',
       provenance: 'matcher',
       confidence,
-      state: operationId && confidence >= 70 ? 'confirmed' : operationId ? 'review' : 'unmapped',
+      // A suggestion is never confirmed on score alone. It must also have
+      // unambiguous evidence over the next candidate.
+      state: operationId && confidence >= 80 && !diagnostics.lowConfidence ? 'confirmed' : operationId ? 'review' : 'unmapped',
     };
   }
 
   preserveExisting(design: Pick<TestDesignEntity, 'operationId' | 'mappingProvenance' | 'mappingState' | 'mappingConfidence'>, requirement: RequirementEntity, operations: ApiOperationEntity[], category: StrategyCategory, acceptanceCriterionId?: string, scenarioContext?: string): MappingDecision {
     const candidates = this.rankCandidatesForScenario(requirement, operations, acceptanceCriterionId, scenarioContext);
-    if (design.mappingProvenance === 'user' && this.validateOperation(design.operationId, operations, operations)) {
+    const existingOperation = operations.find((operation) => operation.id === design.operationId);
+    const hasBodyCapableCandidate = operations.some((operation) => operationHasRequestPayload(operation));
+    const bodylessCredentialMismatch = requirementNeedsRequestPayload(requirement)
+      && Boolean(existingOperation)
+      && !operationHasRequestPayload(existingOperation!)
+      && hasBodyCapableCandidate;
+    if (design.mappingProvenance === 'user' && this.validateOperation(design.operationId, operations, operations) && !bodylessCredentialMismatch) {
       return { operationId: design.operationId, provenance: 'user', state: 'confirmed', confidence: 100 };
     }
-    if (this.validateOperation(design.operationId, candidates, operations)) {
-      const confidence = design.mappingConfidence || this.confidence(requirement, operations);
-      return { operationId: design.operationId, provenance: design.mappingProvenance || 'matcher', confidence, state: confidence >= 70 ? 'confirmed' : 'review' };
-    }
+    // Matcher and AI suggestions are deliberately recomputed. Only an explicit
+    // user confirmation is stable across remapping and contract changes.
     return this.resolveFallback(requirement, operations, category, acceptanceCriterionId, scenarioContext);
   }
 }

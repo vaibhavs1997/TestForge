@@ -1,11 +1,10 @@
+import { workspaceDirectories, readJsonArray, writeJsonArray } from '../persistence/WorkspaceStore.js';
 // AssertionRepository - File-based repository implementation
 
 import { randomUUID } from 'node:crypto';
-import * as fs from 'fs';
 import * as path from 'path';
 import { AssertionEntity } from '../../domain/assertion/AssertionEntity.js';
 import { EventPublisher } from '../../application/EventPublisher.js';
-import { readJsonArray, writeJsonArray } from '../persistence/JsonFileStore.js';
 
 function getDataRoot(): string {
   return path.join(process.cwd(), 'data', 'assertions');
@@ -22,15 +21,7 @@ export class AssertionRepository {
     return path.join(this.getProjectDir(projectId), 'assertions.json');
   }
 
-  private ensureProjectDir(projectId: string): void {
-    const dir = this.getProjectDir(projectId);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-  }
-
   async create(assertion: Omit<AssertionEntity, 'id' | 'createdAt' | 'updatedAt'>): Promise<AssertionEntity> {
-    this.ensureProjectDir(assertion.projectId);
     const filePath = this.getAssertionsFilePath(assertion.projectId);
     const assertions = await this.readAssertions(assertion.projectId);
     
@@ -53,7 +44,7 @@ export class AssertionRepository {
   }
 
   async update(id: string, data: Partial<Omit<AssertionEntity, 'id' | 'projectId' | 'createdAt'>>): Promise<AssertionEntity> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const assertions = await this.readAssertions(projectId);
       const index = assertions.findIndex(a => a.id === id);
@@ -80,7 +71,7 @@ export class AssertionRepository {
   }
 
   async delete(id: string): Promise<void> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const assertions = await this.readAssertions(projectId);
       const assertion = assertions.find(a => a.id === id);
@@ -100,7 +91,7 @@ export class AssertionRepository {
   }
 
   async findById(id: string): Promise<AssertionEntity | null> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const assertions = await this.readAssertions(projectId);
       const assertion = assertions.find(a => a.id === id);
@@ -129,21 +120,13 @@ export class AssertionRepository {
   }
 
   async list(): Promise<AssertionEntity[]> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     const allAssertions: AssertionEntity[] = [];
     for (const projectId of projectIds) {
       const assertions = await this.readAssertions(projectId);
       allAssertions.push(...assertions);
     }
     return allAssertions;
-  }
-
-  private listProjectIds(): string[] {
-    if (!fs.existsSync(getDataRoot())) return [];
-    return fs.readdirSync(getDataRoot()).filter(name => {
-      const fullPath = path.join(getDataRoot(), name);
-      return fs.statSync(fullPath).isDirectory();
-    });
   }
 
   private async readAssertions(projectId: string): Promise<AssertionEntity[]> {

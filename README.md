@@ -34,14 +34,39 @@ TestForge/
 - OpenAPI, Swagger, Postman, environment, and GraphQL import workflows
 - Environment selection with variable substitution and base-URL resolution
 - OAuth/Bearer token reuse across authenticated API requests
+- Scheduled suite runs with optional automatic bearer-token API generation
 - Persistent request configuration, endpoint responses, headers, cookies, and history
 - Postman-style API explorer with expandable folders and endpoint names
 - Test Data synchronization with API payload fields, mappings, reservations, and runtime generators
 - Knowledge documentation import with tagging and API/Test Data project summaries
 - Requirements import from Jira/files with AI test generation
+- Knowledge-assisted endpoint mapping with deterministic fallback selection
 - Test suites for positive, negative, boundary, security, and performance coverage
+- Live request-body mutation for mapped test scenarios while preserving untouched fields
+- HTML, JSON, CSV, and print-to-PDF report exports
+- Project overview cards synchronized with APIs, Test Data, Knowledge, Requirements, Test Review, Execution, and Reports
 - Knowledge documents with categories, tags, and replace/remove workflows
 - Dark and light theme support
+
+## Platform capabilities
+
+- **Operations** — Project team permissions, monitoring, durable audit records,
+  encrypted backup tooling and an optional dedicated execution worker.
+  See [Phase 2 operations](docs/PHASE2_OPERATIONS.md),
+  [project teams](docs/PROJECT_TEAMS.md) and [worker deployment](docs/EXECUTION_WORKER.md).
+- **Automation** — Project workflows, synthetic data, mock routes, execution
+  evidence, contract impact analysis and CI integration.
+  See [Phase 3 automation](docs/PHASE3_AUTOMATION.md).
+- **Quality intelligence** — Failure analysis, cited project knowledge answers,
+  model comparisons, review decisions and release narratives under
+  **Execution → Quality intelligence**. See [Phase 4 AI](docs/PHASE4_AI.md)
+  for provider configuration and limitations.
+- **Performance** — On-demand workspaces, paged lists and dataset rows,
+  batched mapping summaries and a CI bundle budget.
+  See [Phase 5 performance](docs/PHASE5_PERFORMANCE.md).
+
+PostgreSQL upgrades are optional and require offline migration and recovery
+planning. The supported deployment remains single-node.
 
 ## Tech Stack
 
@@ -60,8 +85,9 @@ TestForge/
 - Mixed persistence depending on module:
   - File-based JSON persistence with per-file locking
   - SQLite-backed repositories for selected data stores
+  - Optional PostgreSQL registry, workspace storage, durable jobs and scheduler leases
   - In-memory repositories for ephemeral services
-- Optional API key / JWT authentication on `/api` routes
+- API key / JWT authentication and project-scoped team permissions
 
 ## Engineering Standards
 
@@ -80,18 +106,41 @@ TestForge/
 ## Getting Started
 
 ### Prerequisites
-- Node.js 18+
+- Node.js 22.13+ (22.x) or 24+ with built-in SQLite. CI and containers use Node 22.
 - npm
 - Docker Desktop (optional, for local PostgreSQL + pgvector)
 
 ### Installation
 
 ```bash
-npm install
-npm run dev:frontend
-npm run dev:backend
+npm ci
+npm run setup:local
+npm run preflight
 npm run build
 ```
+
+Start the two development servers in separate terminals. The local setup preserves
+existing configuration and creates a loopback-only development environment without login
+on a clean checkout. Keep that environment local. For authenticated deployments follow
+the staging guide and provision independent secrets. Run the commands from the workspace root.
+
+```bash
+npm run dev:backend
+npm run dev:frontend
+```
+
+Run `npm run smoke:docker` with Docker Desktop running to build an isolated
+staging stack, check authenticated access and persistence across a restart, and
+remove the disposable stack. See [Phase 1 verification](docs/PHASE1.md) for
+the test scope and limitations.
+
+### PostgreSQL application storage
+
+Start with the [project registry](docs/POSTGRES_PROJECTS.md), then optionally
+[upgrade workspace storage](docs/POSTGRES_WORKSPACES.md). Existing installations
+keep their configured driver and storage version until explicitly migrated.
+Run `npm run smoke:postgres` and `npm run test:e2e:postgres` with Docker to
+verify PostgreSQL 16 on disposable data. The knowledge database has separate settings.
 
 ### Local PostgreSQL + pgvector
 
@@ -112,6 +161,15 @@ To stop it while preserving data:
 ```bash
 docker compose -f docker-compose.local.yml down
 ```
+
+### Single-node staging deployment
+
+The supported staging topology serves the frontend behind HTTPS and proxies the
+same-origin `/api` path to a private backend container with a persistent volume.
+See [the single-node staging deployment guide](docs/single-node-staging-deployment.md)
+for the required secrets, startup, health checks, backup location, and upgrade/
+rollback procedure. The current JSON/file repositories are deliberately
+single-node only.
 
 ## API Endpoints
 
@@ -156,8 +214,9 @@ docker compose -f docker-compose.local.yml down
 - Local state with React hooks
 - Server state with TanStack Query
 - Project selection with Zustand
-- Request, environment, runtime token, and response persistence with `localStorage` where useful
+- Request and environment workspace state may use browser storage during the active workflow. See [security guidance](docs/SECURITY.md) for sensitive state and logout behavior.
 - Backend persistence for datasets, rows, mappings, reservations, and knowledge documents
+- Runtime-generated root-level snapshots are ignored and are not source fixtures
 
 ## Primary Workflows
 
@@ -175,16 +234,54 @@ Knowledge is a documentation workspace independent from API contract parsing. Us
 
 The Environment navigation entry now redirects to the API workspace, where environment import and management are available alongside request execution.
 
+### Requirements and mapping
+
+Test-case generation is based on the supplied requirement or Jira content. During
+mapping, project knowledge flows and business rules are used to rank candidate
+API operations and enrich dependency and fallback decisions. Generated scenarios
+retain their API mapping and mutation metadata for execution.
+
+### Execution and scheduling
+
+Execution uses the approved suite and the current API request configuration. For
+negative scenarios, only the selected field is mutated while the remaining
+request body is preserved. A schedule can optionally point to a token-generation
+operation; the scheduler runs that operation first and reuses the resulting token
+for the suite requests.
+
+### Project overview and reports
+
+The project overview mirrors the primary sidebar workflow with synchronized
+cards for APIs, Test Data, Knowledge, Requirements, Test Review, Execution, and
+Reports. Reports can be exported as structured HTML, JSON, CSV, or printed to a
+PDF using the browser print dialog.
+
 ## Scripts
 
 ```bash
-npm install
-npm run dev:frontend
-npm run dev:backend
+npm ci
+npm run setup:local
+npm run preflight
 npm run build
+```
+
+Start the two development servers in separate terminals. The local setup preserves
+existing configuration and creates a loopback-only development environment without login
+on a clean checkout. Keep that environment local. For authenticated deployments follow
+the staging guide and provision independent secrets. Run the commands from the workspace root.
+
+```bash
+npm run dev:backend
+npm run dev:frontend
 npm test
 npm run lint
+npm run typecheck
+npm run test:e2e
 ```
+
+After `npm run build:frontend`, check the bundle budget with
+`npm run performance:bundle`. Run `npm run benchmark:rows` for the
+synthetic row-processing benchmark.
 
 Frontend checks can also be run directly from the frontend workspace:
 
@@ -212,9 +309,9 @@ HTTP Request -> Route -> Controller -> Use Case -> Repository -> Storage
 
 ### Persistence Strategy
 
-- Most feature data uses file-based JSON storage under `data/` with per-file locking
+- Most feature data uses file-based JSON storage under `backend/data/` with per-file locking
 - Some repositories use SQLite or in-memory storage depending on the module
-- API data is stored per project in paths such as `data/apis/{projectId}/services.json` and `operations.json`
+- API data is stored per project in paths such as `backend/data/apis/{projectId}/services.json` and `operations.json`
 
 ## Deployment Workflow
 
@@ -235,3 +332,7 @@ TestForge follows a dev -> prod branching model with versioned releases.
 6. The workflow creates a tag and promotes code to `main`
 7. Production deployment is triggered from `main`
 
+
+## Website launch readiness
+
+See the [website launch checklist](docs/LAUNCH_CHECKLIST.md) for the 20-item review, deployment settings and remaining launch decisions.

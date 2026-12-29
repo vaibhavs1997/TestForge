@@ -5,17 +5,24 @@ services:
       dockerfile: Dockerfile
     container_name: testforge-backend
     restart: unless-stopped
-    ports:
-      - "${BACKEND_PORT:-3000}:3000"
+    env_file:
+      - .env
     environment:
-      - NODE_ENV=production
+      - NODE_ENV=development
+      - TESTFORGE_BIND_HOST=0.0.0.0
       - PORT=3000
       - DB_PATH=/app/data/testforge.db
+      - BACKUP_DIR=/app/data/backups
+      - PERSISTENCE_DRIVER=json
+      # Current repository set is single-node JSON/file persistence.
+      - TESTFORGE_ALLOW_SINGLE_NODE_JSON=true
+      # The base stack does not include Postgres. Enable RAG only when the
+      # local Compose override is used with its Postgres service.
+      - RAG_ENABLED=${RAG_ENABLED_DOCKER:-false}
     volumes:
       - testforge-data:/app/data
-      - ./.env:/app/.env:ro
     healthcheck:
-      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000/health', (r) => { process.exit(r.statusCode === 200 ? 0 : 1) }).on('error', () => process.exit(1))"]
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:3000/health', (r) => { process.exit(r.statusCode === 200 ? 0 : 1) }).on('error', () => process.exit(1))"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -27,12 +34,12 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      args:
+        TESTFORGE_PUBLIC_SITE_URL: ${TESTFORGE_PUBLIC_SITE_URL:-}
     container_name: testforge-frontend
     restart: unless-stopped
     ports:
-      - "${FRONTEND_PORT:-80}:80"
-    environment:
-      - VITE_API_URL=http://localhost:3000/api
+      - "${FRONTEND_BIND:-127.0.0.1}:${FRONTEND_PORT:-80}:80"
     depends_on:
       backend:
         condition: service_healthy

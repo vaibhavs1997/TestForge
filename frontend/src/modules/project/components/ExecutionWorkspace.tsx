@@ -1,12 +1,22 @@
-import React from 'react';
+
+
+import React, { lazy, Suspense } from 'react';
 import { Routes, Route, NavLink, useLocation, useParams } from 'react-router-dom';
 import { CalendarClock, ListChecks, Play, Settings } from 'lucide-react';
-import { ExecutionPage } from '../../execution/pages/ExecutionPage';
-import { ExecutionProfilePage } from '../../execution/pages/ExecutionProfilePage';
-import { SuitePage } from '../../suite/pages/SuitePage';
-import { SchedulerPage } from '../../scheduler/pages/SchedulerPage';
+
+
+
+
 import { projectModulePath } from '../../../routes/paths';
 import { ErrorAlert } from '../../../components/shared/ErrorAlert';
+import { ProjectContextMissing } from '../../../components/shared/ProjectContextMissing';
+
+const QualityPage = lazy(() => import('../../quality/QualityPage').then(m => ({ default: m.QualityPage })));
+const AutomationPage = lazy(() => import('../../automation/AutomationPage').then(m => ({ default: m.AutomationPage })));
+const ExecutionPage = lazy(() => import('../../execution/pages/ExecutionPage').then(m => ({ default: m.ExecutionPage })));
+const ExecutionProfilePage = lazy(() => import('../../execution/pages/ExecutionProfilePage').then(m => ({ default: m.ExecutionProfilePage })));
+const SuitePage = lazy(() => import('../../suite/pages/SuitePage').then(m => ({ default: m.SuitePage })));
+const SchedulerPage = lazy(() => import('../../scheduler/pages/SchedulerPage').then(m => ({ default: m.SchedulerPage })));
 
 interface ExecutionRenderBoundaryState {
   error: Error | null;
@@ -46,6 +56,8 @@ interface ExecutionWorkspaceProps {
 
 const SUB_NAV_ITEMS = [
   { key: '', label: 'Runs', path: '', icon: Play },
+  { key: 'quality', label: 'Quality intelligence', path: '/quality', icon: Settings },
+  { key: 'automation', label: 'Automation', path: '/automation', icon: ListChecks },
   { key: 'suites', label: 'Suites', path: '/suites', icon: ListChecks },
   { key: 'profiles', label: 'Profiles', path: '/profiles', icon: Settings },
   { key: 'scheduler', label: 'Schedule', path: '/scheduler', icon: CalendarClock },
@@ -54,15 +66,17 @@ const SUB_NAV_ITEMS = [
 export const ExecutionWorkspace: React.FC<ExecutionWorkspaceProps> = ({ projectId }) => {
   const location = useLocation();
   const { projectId: routeProjectId } = useParams<{ projectId: string }>();
-  const activeProjectId = projectId || routeProjectId || '1';
+  const activeProjectId = projectId || routeProjectId;
+
+  if (!activeProjectId) return <ProjectContextMissing />;
 
   // Determine active sub-tab from URL
   const subPath = location.pathname.replace(projectModulePath(activeProjectId, 'execution'), '');
   const activeSub = subPath === '' || subPath === '/' ? '' : subPath;
 
   return (
-    <div className='flex h-full min-h-0 flex-col gap-4 p-4 lg:flex-row lg:p-6'>
-      <aside className='flex w-full shrink-0 flex-col rounded-2xl border border-border bg-surface p-4 lg:h-full lg:w-64'>
+    <div className='flex h-full min-h-0 flex-col gap-4 px-4 py-6 lg:h-[calc(100vh-4rem)] lg:flex-row lg:overflow-hidden lg:px-8'>
+      <aside className='flex w-full shrink-0 flex-col rounded-2xl border border-border bg-surface p-4 lg:h-full lg:w-64 lg:overflow-y-auto'>
         <div className='border-b border-border px-2 pb-4'>
           <div className='flex items-center gap-2 text-lg font-semibold text-text'>
             <Play className='h-5 w-5 text-primary' />
@@ -97,10 +111,10 @@ export const ExecutionWorkspace: React.FC<ExecutionWorkspaceProps> = ({ projectI
           Select a section to manage execution.
         </p>
       </aside>
-      {/* AppShell owns the page scroll. Keeping this wrapper non-scrollable avoids
-          a nested scrollbar beside the workspace content. */}
-      <div className='min-w-0 flex-1'>
+      {/* On desktop, only this content pane scrolls; the explorer stays static. */}
+      <div className='min-w-0 flex-1 scrollbar-none lg:h-full lg:overflow-y-auto'>
         <ExecutionRenderBoundary>
+          <Suspense fallback={<p role="status">Loading execution workspace...</p>}>
           <Routes key={location.pathname}>
           {/* Execute - main execution page (also contains validation history in details) */}
           <Route path='/' element={<ExecutionPage />} />
@@ -108,6 +122,8 @@ export const ExecutionWorkspace: React.FC<ExecutionWorkspaceProps> = ({ projectI
           <Route path='history' element={<ExecutionPage />} />
           {/* Suites - standalone suite page */}
           <Route path='suites' element={<SuitePage />} />
+          <Route path='quality' element={<QualityPage key={activeProjectId} projectId={activeProjectId} />} />
+          <Route path='automation' element={<AutomationPage key={activeProjectId} projectId={activeProjectId} />} />
           {/* Profiles - standalone execution profile page */}
           <Route path='profiles' element={<ExecutionProfilePage />} />
           {/* Scheduler - standalone scheduler page */}
@@ -115,6 +131,7 @@ export const ExecutionWorkspace: React.FC<ExecutionWorkspaceProps> = ({ projectI
           {/* Default to execute */}
           <Route path='*' element={<ExecutionPage />} />
           </Routes>
+          </Suspense>
         </ExecutionRenderBoundary>
       </div>
     </div>

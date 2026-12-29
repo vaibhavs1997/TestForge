@@ -1,4 +1,5 @@
 import type { FieldDataRuleEntity, CanonicalInputReference, FieldDataSourceReference } from '../../domain/test-data/FieldDataRuleEntity.js';
+import { generateFieldValue } from './generateFieldValue.js';
 import type { SecretStore } from '../../domain/security/SecretStore.js';
 
 export const OMIT = Symbol('OMIT');
@@ -49,9 +50,9 @@ export class FieldDataResolutionService {
     if (rule.valueStrategy === 'LINKED_RESPONSE' || rule.valueStrategy === 'REUSE') { const value = context.linkedValues?.[sourceField]; return value === undefined ? this.unresolved(input, rule, `No linked/reused value for ${sourceField}`) : this.meta(input, value, rule, false, true); }
     if (rule.valueStrategy === 'DATASET') { const value = context.datasetValues?.[sourceField]; return value === undefined ? this.unresolved(input, rule, `No dataset value for ${sourceField}`) : this.meta(input, value, rule, false, false); }
     if (rule.valueStrategy === 'ENVIRONMENT') { const value = context.environmentValues?.[sourceField]; return value === undefined ? this.unresolved(input, rule, `No environment value for ${sourceField}`) : this.meta(input, value, rule, false, false); }
-    if (rule.valueStrategy === 'SECRET') { const ref = String(source.secretRef || source.id || ''); const value = ref && this.secretStore ? await this.secretStore.get(ref) : null; return value === null ? this.unresolved(input, rule, 'Secret reference could not be resolved') : { ...this.meta(input, value, rule, false, false), sensitive: true, persistedValue: '[REDACTED]' }; }
+    if (rule.valueStrategy === 'SECRET') { const ref = String(source.secretRef || source.id || ''); const value = ref && this.secretStore && (await this.secretStore.metadata(ref))?.projectId === context.projectId ? await this.secretStore.get(ref) : null; return value === null ? this.unresolved(input, rule, 'Secret reference could not be resolved') : { ...this.meta(input, value, rule, false, false), sensitive: true, persistedValue: '[REDACTED]' }; }
     if (rule.valueStrategy === 'FIXED' || rule.valueStrategy === 'MANUAL' || rule.valueStrategy === 'CONTRACT_DEFAULT') return this.meta(input, source.value, rule, false, false);
-    if (rule.valueStrategy === 'GENERATE') { const cacheKey = scopedKey(rule.changeScope, input, context); if (rule.changeScope !== 'EACH_REQUEST' && cache.has(cacheKey)) return this.meta(input, cache.get(cacheKey), rule, false, true); const value = context.generator ? context.generator(input) : `generated:${input.path}`; if (rule.changeScope !== 'EACH_REQUEST') cache.set(cacheKey, value); return this.meta(input, value, rule, true, false); }
+    if (rule.valueStrategy === 'GENERATE') { const cacheKey = scopedKey(rule.changeScope, input, context); if (rule.changeScope !== 'EACH_REQUEST' && cache.has(cacheKey)) return this.meta(input, cache.get(cacheKey), rule, false, true); const value = context.generator ? context.generator(input) : generateFieldValue(String(source.generator || rule.semanticType || 'string'), input.path); if (rule.changeScope !== 'EACH_REQUEST') cache.set(cacheKey, value); return this.meta(input, value, rule, true, false); }
     return null;
   }
   private meta(input: CanonicalInputReference, value: ResolvedInputValue, rule: FieldDataRuleEntity, generated: boolean, reused: boolean): ResolutionMetadata { return { input, value, sourceStrategy: rule.valueStrategy, sourceReference: rule.sourceReference, scope: rule.changeScope, lifecycle: rule.lifecycle, sensitive: false, generated, reused, overridden: false }; }

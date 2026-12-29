@@ -1,5 +1,5 @@
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Button } from '../../../components/ui/Button';
 import { PasswordField } from './PasswordField';
 import { authApi } from '../../../services/authApi';
@@ -214,8 +214,8 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({
               className="mt-0.5 rounded border-border"
             />
             <span>
-              I agree to use TestForge in accordance with my organization&apos;s policies and understand
-              that project data is isolated per organization.
+              I agree to the <Link to="/terms" target="_blank" rel="noopener noreferrer" className="text-primary underline">Terms &amp; Conditions</Link>
+              {' '}and acknowledge the <Link to="/privacy" target="_blank" rel="noopener noreferrer" className="text-primary underline">Privacy Policy</Link>.
             </span>
           </label>
           {fieldErrors.acceptTerms ? (

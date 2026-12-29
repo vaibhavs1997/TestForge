@@ -24,14 +24,17 @@ import {
   getAcceptanceCriteriaFocusText,
   toRequirementPromptPayload,
 } from './requirementAcceptanceFocus.js';
-import { pickOperationForCategory } from './RequirementOperationMatcher.js';
-import { requirementEndpointMappingService } from './RequirementEndpointMappingService.js';
+import type { GenerationProvenanceService } from './GenerationProvenanceService.js';
+import { selectByBudget, type GenerationBudget } from './GenerationBudget.js';
 
 export interface GenerateTestDesignWithAIRequest {
   projectId: string;
   requirementId: string;
   providerId: string;
   previewOnly?: boolean;
+  /** Internal orchestration defers capture until mapping enrichment completes. */
+  deferProvenance?: boolean;
+  budget?: GenerationBudget;
 }
 
 export interface TestDesignGenerationResult {
@@ -73,6 +76,7 @@ interface ParsedTestDesignInput {
 }
 
 const TEST_DESIGN_TEMPLATE_ID = 'tmpl-design-001';
+export async function retryStructuredGeneration<T>(generate: () => Promise<{ content: string }>, parse: (content: string) => T[], failureCategory: (error: unknown) => string) { let result: { content: string } | undefined; let parsed: T[] = []; let attempts = 0; let failureCategoryValue = ''; while (attempts < 2) { attempts++; try { result = await generate(); parsed = parse(result.content); if (parsed.length) break; failureCategoryValue = 'MALFORMED_STRUCTURED_OUTPUT'; } catch (error) { failureCategoryValue = failureCategory(error); } } return { result, parsed, attempts, failureCategory: failureCategoryValue }; }
 
 export class GenerateTestDesignWithAI {
   constructor(
@@ -83,7 +87,8 @@ export class GenerateTestDesignWithAI {
     private readonly promptBuilderService: PromptBuilderService,
     private readonly manageAIProviders: ManageAIProviders,
     private readonly versionService: VersionService,
-    private readonly eventPublisher?: EventPublisher
+    private readonly eventPublisher?: EventPublisher,
+    private readonly provenanceService?: GenerationProvenanceService,
   ) {}
 
   async execute(request: GenerateTestDesignWithAIRequest): Promise<TestDesignGenerationResult> {
@@ -100,64 +105,20 @@ export class GenerateTestDesignWithAI {
       warnings.push('No approved test strategy found for this requirement. Using context-derived fallback.');
     }
 
-    let context: any = null;
-    try {
-      context = await this.projectContextService.buildContext(projectId);
-    } catch (err: any) {
-      warnings.push(`Project context could not be built: ${err.message}`);
-    }
-    if (!context) warnings.push('No project context was available for test design generation.');
-    const projectOperations = (context?.apiOperations || []) as any[];
-    const existingDesigns = await this.testDesignRepository.findByRequirement(request.requirementId);
-    const existingUserOperationIds = existingDesigns
-      .filter((design) => design.mappingProvenance === 'user' && design.operationId)
-      .map((design) => design.operationId);
-    const candidateOperations = requirementEndpointMappingService.rankCandidates(requirement, projectOperations, 8, existingUserOperationIds);
-    const candidateIds = new Set(candidateOperations.map((operation) => operation.id));
-    const strategyScenarioCandidates = new Map<string, Set<string>>();
-    const criterionCandidates = new Map<string, Set<string>>();
-    for (const section of strategy?.sections || []) {
-      for (const item of section.items) {
-        const candidates = requirementEndpointMappingService.rankCandidatesForScenario(
-          requirement,
-          projectOperations,
-          item.acceptanceCriterionId,
-          `${item.title} ${item.reason}`,
-          8,
-          existingUserOperationIds,
-        );
-        const ids = new Set(candidates.map((operation) => operation.id));
-        if (item.scenarioId) strategyScenarioCandidates.set(item.scenarioId, ids);
-        if (item.acceptanceCriterionId) criterionCandidates.set(item.acceptanceCriterionId, ids);
-      }
-    }
+    // Generation must be solely requirement/acceptance-criteria driven. API
+    // contracts, datasets, environments and project knowledge are deliberately
+    // absent here; a later enrichment phase maps an immutable scenario.
+    const context: any = null;
     const requirementPrompt = {
       ...toRequirementPromptPayload(requirement),
       title: requirement.title,
       description: requirement.description,
-      relatedFlows: requirement.relatedFlows || [],
       strategyScenarios: (strategy?.sections || []).flatMap((section: any) => section.items.map((item: any) => ({
         scenarioId: item.scenarioId,
         strategyItemId: item.id,
         acceptanceCriterionId: item.acceptanceCriterionId,
         title: item.title,
-        candidateOperations: (item.scenarioId && strategyScenarioCandidates.get(item.scenarioId)
-          ? projectOperations.filter((operation) => strategyScenarioCandidates.get(item.scenarioId)!.has(operation.id))
-          : item.acceptanceCriterionId && criterionCandidates.get(item.acceptanceCriterionId)
-            ? projectOperations.filter((operation) => criterionCandidates.get(item.acceptanceCriterionId)!.has(operation.id))
-            : candidateOperations),
       }))),
-      candidateOperations: candidateOperations.map((operation) => ({
-        id: operation.id,
-        serviceId: operation.serviceId,
-        name: operation.name,
-        method: operation.method,
-        path: operation.path,
-        description: operation.description,
-        authenticationType: operation.authenticationType,
-        tags: operation.tags,
-        score: operation.score,
-      })),
     };
 
     let providerEntity;
@@ -176,7 +137,14 @@ export class GenerateTestDesignWithAI {
       const preview = await this.promptBuilderService.previewPrompt({
         templateId: TEST_DESIGN_TEMPLATE_ID,
         projectId,
-        variableOverrides: { requirements: [requirementPrompt], apiOperations: candidateOperations },
+        variableOverrides: {
+          requirements: [requirementPrompt],
+          apiOperations: [],
+          datasets: [],
+          datasetColumns: [],
+          datasetRelationships: [],
+          runtimeVariables: [],
+        },
       });
       builtPrompt = {
         systemPrompt: preview.systemPrompt,
@@ -202,10 +170,12 @@ export class GenerateTestDesignWithAI {
       { role: 'system', content: builtPrompt.systemPrompt },
       { role: 'user', content: builtPrompt.userPrompt },
     ];
-    const generateResult = await this.manageAIProviders.generate(request.providerId, messages, {
-      maxTokens: 1024,
-      temperature: 0.3,
-    });
+    const retried = await retryStructuredGeneration(() => this.manageAIProviders.generate(request.providerId, messages, { maxTokens: 1024, temperature: 0.3 }), content => this.parseStructuredResponse(content).designInputs, error => this.safeFailureCategory(error));
+    let generateResult = retried.result as Awaited<ReturnType<ManageAIProviders['generate']>> | undefined;
+    const parsed = { designInputs: retried.parsed };
+    const attempts = retried.attempts;
+    const lastFailure = retried.failureCategory;
+    if (!generateResult) generateResult = { content: '', model: providerEntity.model, providerType: providerEntity.provider, usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 }, cost: { inputCost: 0, outputCost: 0, totalCost: 0 }, finished: false };
 
     if (request.previewOnly) {
       return {
@@ -221,23 +191,16 @@ export class GenerateTestDesignWithAI {
       };
     }
 
-    const parsed = this.parseStructuredResponse(generateResult.content);
     if (parsed.designInputs.length === 0) {
-      warnings.push('AI response did not contain valid structured JSON. Falling back to context-derived designs.');
+      warnings.push(`AI response did not contain valid structured JSON after ${attempts} attempt(s). Falling back to context-derived designs.`);
     }
 
     const designInputs = parsed.designInputs.length > 0
       ? parsed.designInputs
       : this.deriveDesignsFromStrategy(context, requirement, strategy);
-    const invalidOperationCount = designInputs.filter((input) => {
-      if (!input.operationId) return false;
-      const allowed = (input.scenarioId && strategyScenarioCandidates.get(input.scenarioId))
-        || (input.acceptanceCriterionId && criterionCandidates.get(input.acceptanceCriterionId))
-        || candidateIds;
-      return !allowed.has(input.operationId);
-    }).length;
-    if (invalidOperationCount > 0) {
-      warnings.push(`${invalidOperationCount} AI test design operation mapping(s) were outside the supplied candidate set and require review.`);
+    const ignoredOperationCount = designInputs.filter((input) => Boolean(input.operationId)).length;
+    if (ignoredOperationCount > 0) {
+      warnings.push(`${ignoredOperationCount} AI-supplied operation mapping(s) were ignored. Endpoint mapping is performed separately.`);
     }
     const criterionIds = new Set((requirement.acceptanceCriteria || []).map((criterion: any) => criterion.id));
     const invalidCriterionCount = designInputs.filter((input) => input.acceptanceCriterionId && !criterionIds.has(input.acceptanceCriterionId)).length;
@@ -245,6 +208,10 @@ export class GenerateTestDesignWithAI {
     const strategyScenarioIds = new Set((strategy?.sections || []).flatMap((section: any) => section.items.map((item: any) => item.scenarioId).filter(Boolean)));
     const invalidScenarioCount = designInputs.filter((input) => input.scenarioId && strategyScenarioIds.size > 0 && !strategyScenarioIds.has(input.scenarioId)).length;
     if (invalidScenarioCount > 0) warnings.push(`${invalidScenarioCount} AI scenario identity value(s) were invalid and require fallback identity.`);
+
+    if (!this.provenanceService) {
+      throw new Error('Generation provenance service is required for persisted generated designs.');
+    }
 
     const persistedDesigns: TestDesignEntity[] = [];
     for (const input of designInputs) {
@@ -258,21 +225,16 @@ export class GenerateTestDesignWithAI {
       const acceptanceCriterionId = input.acceptanceCriterionId && criterionIds.has(input.acceptanceCriterionId)
         ? input.acceptanceCriterionId
         : strategyMeta?.acceptanceCriterionId;
-      const scenarioConfidence = requirementEndpointMappingService.confidenceForScenario(requirement, projectOperations, acceptanceCriterionId, title);
-      const allowedOperationIds = (input.scenarioId && strategyScenarioCandidates.get(input.scenarioId))
-        || (acceptanceCriterionId && criterionCandidates.get(acceptanceCriterionId))
-        || candidateIds;
-
       const design = new TestDesignEntity(
         randomUUID(),
         projectId,
         request.requirementId,
         strategyItemId,
         title,
-        allowedOperationIds.has(input.operationId || '') ? input.operationId || '' : '',
-        input.environmentId || (context?.environments && context.environments[0]?.id) || '',
-        input.datasetId || (context?.datasets && context.datasets[0]?.id) || '',
-        input.datasetRowReference || '',
+        '',
+        '',
+        '',
+        '',
         input.requestOverrides || {},
         input.runtimeBindings || [],
         input.assertions || [],
@@ -284,9 +246,9 @@ export class GenerateTestDesignWithAI {
         [],
         strategyMeta?.testCaseType,
         strategyMeta?.expectedHttpStatus,
-        ((input.scenarioId && strategyScenarioCandidates.get(input.scenarioId)) || (input.acceptanceCriterionId && criterionCandidates.get(input.acceptanceCriterionId)) || candidateIds).has(input.operationId || '') ? 'ai' : 'matcher',
-        allowedOperationIds.has(input.operationId || '') && scenarioConfidence >= 70 ? 'confirmed' : 'review',
-        scenarioConfidence,
+        'matcher',
+        'unmapped',
+        0,
         acceptanceCriterionId,
         (input.scenarioId && (strategyScenarioIds.size === 0 || strategyScenarioIds.has(input.scenarioId)))
           ? input.scenarioId
@@ -309,8 +271,25 @@ export class GenerateTestDesignWithAI {
       persistedDesigns.push(saved);
     }
 
+    if (request.deferProvenance) {
+      return {
+        designs: persistedDesigns,
+        warnings,
+        providerUsed: { id: providerEntity.id, name: providerEntity.name, provider: providerEntity.provider, model: generateResult.model },
+      };
+    }
+    const selection = selectByBudget(persistedDesigns, request.budget); const ids = new Set(selection.selected.map(x => x.design.id));
+    for (const design of persistedDesigns) if (!ids.has(design.id)) await this.testDesignRepository.delete(design.id);
+    const capturedDesigns = await this.provenanceService.captureGeneratedDesigns({
+      requirement,
+      designs: selection.selected.map(x => x.design),
+      mode: parsed.designInputs.length ? 'AI_GENERATED' : 'FALLBACK',
+      ai: parsed.designInputs.length ? { providerId: providerEntity.id, provider: providerEntity.provider, model: generateResult.model, promptTemplateId: TEST_DESIGN_TEMPLATE_ID, promptVersion: '1', attemptedAt: Date.now(), attempts, validationStatus: 'VALID', outcome: 'SUCCESS' } : undefined,
+      fallbackReason: parsed.designInputs.length ? undefined : lastFailure || 'MALFORMED_STRUCTURED_OUTPUT',
+      budgetDecisions: new Map(selection.selected.map(x => [x.design.id, { ...x.decision, omissions: selection.omitted }])),
+    });
     return {
-      designs: persistedDesigns,
+      designs: capturedDesigns,
       warnings,
       providerUsed: { id: providerEntity.id, name: providerEntity.name, provider: providerEntity.provider, model: generateResult.model },
     };
@@ -372,6 +351,8 @@ export class GenerateTestDesignWithAI {
     return { designInputs };
   }
 
+  private safeFailureCategory(error: unknown): string { const message = error instanceof Error ? error.message : String(error); if (/timeout|timed out/i.test(message)) return 'TIMEOUT'; if (/simulated/i.test(message)) return 'SIMULATED_PROVIDER_BLOCKED'; if (/unauthori[sz]ed|api[_ -]?key|token|secret/i.test(message)) return 'AUTH_OR_CONFIGURATION'; return 'PROVIDER_FAILURE'; }
+
   private normalizePriority(value: any): 'High' | 'Medium' | 'Low' {
     const str = String(value || 'Medium').toLowerCase();
     if (str.includes('high')) return 'High';
@@ -422,13 +403,10 @@ export class GenerateTestDesignWithAI {
       .filter((v): v is CleanupStep => !!v);
   }
 
-  private deriveDesignsFromStrategy(context: any, requirement: any, strategy: TestStrategyEntity | null): ParsedTestDesignInput[] {
+  private deriveDesignsFromStrategy(_context: any, requirement: any, strategy: TestStrategyEntity | null): ParsedTestDesignInput[] {
     const inputs: ParsedTestDesignInput[] = [];
-    const environments = context?.environments || [];
-    const datasets = context?.datasets || [];
-    const apiOperations = context?.apiOperations || [];
-    const environment = environments.find((e: any) => (e.name || '').toLowerCase().includes('qa')) || environments[0];
-    const dataset = datasets[0];
+    // Fallback generation is also requirement/strategy-only. API, environment,
+    // and dataset assignment is performed by the mapping/enrichment phase.
 
     if (!strategy) {
       const categories = ['Positive', 'Negative', 'Boundary', 'Security', 'Validation'];
@@ -439,12 +417,10 @@ export class GenerateTestDesignWithAI {
           acceptanceCriterionId: requirement.acceptanceCriteria?.[0]?.id,
           scenarioId: `${requirement.acceptanceCriteria?.[0]?.id || 'legacy'}:scenario:${scenarioIndex}`,
           title: this.categoryTitle(requirement.title, category),
-          operationId: apiOperations.length > 0
-            ? pickOperationForCategory(requirement, apiOperations, category as any)
-            : '',
-          environmentId: environment?.id || '',
-          datasetId: dataset?.id || '',
-          datasetRowReference: dataset ? `row-${Date.now()}` : '',
+          operationId: '',
+          environmentId: '',
+          datasetId: '',
+          datasetRowReference: '',
           requestOverrides: this.defaultRequestOverrides(category),
           runtimeBindings: this.defaultRuntimeBindings(category),
           assertions: this.defaultAssertions(category),
@@ -462,12 +438,10 @@ export class GenerateTestDesignWithAI {
             acceptanceCriterionId: item.acceptanceCriterionId,
             scenarioId: item.scenarioId || item.id,
             title: item.title,
-            operationId: apiOperations.length > 0
-              ? pickOperationForCategory(requirement, apiOperations, category as any)
-              : '',
-            environmentId: environment?.id || '',
-            datasetId: dataset?.id || '',
-            datasetRowReference: dataset ? `row-${Date.now()}` : '',
+            operationId: '',
+            environmentId: '',
+            datasetId: '',
+            datasetRowReference: '',
             requestOverrides: this.defaultRequestOverrides(category),
             runtimeBindings: this.defaultRuntimeBindings(category),
             assertions: this.defaultAssertions(category),

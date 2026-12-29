@@ -1,12 +1,14 @@
 # Build stage
-FROM node:20-alpine AS builder
+FROM node:22-alpine AS builder
 
 WORKDIR /app
 
-COPY package.json package-lock.json* ./
-RUN npm install
+COPY package.json package-lock.json ./
+RUN npm ci
 
 COPY . .
+ARG TESTFORGE_PUBLIC_SITE_URL
+ENV TESTFORGE_PUBLIC_SITE_URL=$TESTFORGE_PUBLIC_SITE_URL
 RUN npm run build
 
 # Runtime stage

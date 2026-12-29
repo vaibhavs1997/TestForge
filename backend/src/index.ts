@@ -1,3 +1,15 @@
+import { createQualityIntelligenceRoutes } from './interfaces/ai-provider/QualityIntelligenceRoutes.js';
+import { automationRoutes } from './interfaces/automation/AutomationRoutes.js';
+import { qualityRoutes } from './interfaces/ai-provider/QualityRoutes.js';
+import { historyRoutes } from './interfaces/execution/HistoryRoutes.js';
+import { contractImpactRoutes } from './interfaces/api/ContractImpactRoutes.js';
+import { checkAuditStorage } from './infrastructure/audit/AuditHealth.js';
+import './config/bootstrapEnv.js';
+import { executionRole, workerConcurrency } from './application/jobs/ExecutionRole.js';
+import { existsSync } from 'node:fs';
+import { checkProjectDatabase } from './infrastructure/project/ProjectMigration.js';
+import { acquireRuntimeStorageLock, acquireWorkerStorageLock } from './infrastructure/persistence/RuntimeStorageLock.js';
+import { createProjectResourceAuthorizer } from './interfaces/middleware/projectResourceAccess.js';
 // External libraries
 import express from 'express';
 import cors from 'cors';
@@ -39,20 +51,21 @@ import { validateConfig } from './config.js';
 import { BackupService } from './interfaces/backup/BackupService.js';
 import { createBackupRoutes } from './interfaces/backup/BackupRoutes.js';
 import { errorHandler, notFoundHandler } from './interfaces/middleware/ErrorHandler.js';
+import { setTeamLookup, setCapabilityLookup } from './interfaces/middleware/projectAccess.js';
+import { projectTeamRoutes } from './interfaces/project/ProjectTeamRoutes.js';
 import { authenticate, authorizeProject, setProjectAccessLookup, assertGlobalAccess } from './interfaces/middleware/auth.js';
-import { asyncHandler } from './interfaces/middleware/AsyncHandler.js';
+import { asyncHandler, setProjectResourceAuthorizer } from './interfaces/middleware/AsyncHandler.js';
 import { createSuccessResponse } from './shared/ApiResponse.js';
 import { ForbiddenError } from './shared/errors.js';
 import { projectRoutes } from './interfaces/project/ProjectRoutes.js';
 import { createActivityStreamRoutes } from './interfaces/realtime/ActivityStreamRoutes.js';
 import { createAuthRoutes } from './interfaces/auth/AuthRoutes.js';
-import { connectMongo, disconnectMongo } from './infrastructure/auth/mongoClient.js';
-import { loadEnv } from './config/loadEnv.js';
+import { connectMongo, disconnectMongo, isMongoConnected } from './infrastructure/auth/mongoClient.js';
 import { logger } from './infrastructure/logging/Logger.js';
 import { createRateLimiter } from './infrastructure/security/rateLimiter.js';
+import { parseTrustedProxies } from './infrastructure/security/trustedProxies.js';
 import { metrics } from './infrastructure/metrics/Metrics.js';
 import { registerWebhookModule } from './interfaces/webhook/WebhookModule.js';
-import { createTestReviewRoutes } from './interfaces/review/TestReviewRoutes.js';
 import { fieldDataRuleRoutes } from './interfaces/test-data/FieldDataRuleRoutes.js';
 import { PostgresConnection, RagDatabaseHealthService, runKnowledgeChunkMigration, runRagDatabaseMigrations } from './infrastructure/database/index.js';
 import { OllamaEmbeddingProvider } from './infrastructure/embedding/index.js';
@@ -60,9 +73,14 @@ import { PgVectorStore } from './infrastructure/database/PgVectorStore.js';
 import { RetrieveProjectKnowledge } from './application/rag/RetrieveProjectKnowledge.js';
 import { createKnowledgeSearchRoutes } from './interfaces/knowledge/KnowledgeSearchRoutes.js';
 
-loadEnv();
 
 async function bootstrap(): Promise<void> {
+  await checkAuditStorage(container.projectDatabase);
+  const role = executionRole(process.env);
+  if (role === 'worker') throw new Error('Use the dedicated worker entry point.');
+  workerConcurrency(process.env);
+  const releaseStorage = await acquireRuntimeStorageLock();
+  const releaseWorker = role === 'embedded' ? await acquireWorkerStorageLock() : undefined;
   let config;
   try {
     config = validateConfig();
@@ -71,6 +89,14 @@ async function bootstrap(): Promise<void> {
     process.exit(1);
   }
 
+  if (container.projectDatabase) {
+    await checkProjectDatabase(container.projectDatabase, true);
+    await container.workspaceStore.initialize();
+    await container.jobStorage.initialize();
+    if (role === 'api' && (await container.projectDatabase.query('SELECT version FROM testforge.project_registry')).rows[0]?.version !== 3) throw new Error('Separate roles require registry version 3.');
+  } else if (existsSync('data/projects/postgres-volume-id')) {
+    throw new Error('This data volume is bound to PostgreSQL. Refusing to start with a file registry.');
+  }
   const ragConnection = new PostgresConnection(config.rag);
   const ragHealth = new RagDatabaseHealthService(config.rag, ragConnection);
   let retrieval = new RetrieveProjectKnowledge(undefined, undefined);
@@ -111,22 +137,22 @@ async function bootstrap(): Promise<void> {
   const app = express();
   const port = config.port;
   app.disable('x-powered-by');
+  app.set('trust proxy', parseTrustedProxies(process.env.TESTFORGE_TRUSTED_PROXIES));
 
-  const connectMongoPromise =
-    config.mongodbUri
-      ? connectMongo(config.mongodbUri)
-          .then(() => {
-            logger.info('Connected to MongoDB (enterprise user accounts enabled)');
-          })
-          .catch((err) => {
-            logger.error('MongoDB connection failed — login/register will not work until this is fixed', {
-              error: err instanceof Error ? err.message : err,
-              hint: 'Check Atlas Network Access (your IP), database user password (URL-encode @ as %40), and cluster hostname.',
-            });
-          })
-      : Promise.resolve();
-
-  void connectMongoPromise;
+  if (config.mongodbUri) {
+    try {
+      await connectMongo(config.mongodbUri);
+      logger.info('Connected to MongoDB (enterprise user accounts enabled)');
+    } catch (error) {
+      // Do not log the driver error: it may contain the MongoDB connection URI.
+      logger.error('MongoDB connection failed — backend will not start with enterprise login enabled', {
+        errorName: error instanceof Error ? error.name : 'UnknownError',
+        errorCode: typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : undefined,
+        hint: 'Check Atlas Network Access (your IP), database credentials, URI encoding, and cluster hostname.',
+      });
+      throw new Error('MongoDB connection failed. Verify Atlas access, database credentials, and MONGODB_URI, then restart the backend.');
+    }
+  }
 
   const corsOrigins = config.corsOrigin.split(',').map((origin) => origin.trim());
   app.use(cors({ origin: corsOrigins }));
@@ -146,6 +172,8 @@ async function bootstrap(): Promise<void> {
   // own browser while a page loads several independent workspace resources.
   if (config.nodeEnv !== 'development' && process.env.RATE_LIMIT_ENABLED !== 'false') {
     app.use('/api', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 100 }));
+    app.use('/api/auth/login', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 20, keyPrefix: 'login' }));
+    app.use('/api/auth/register', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 10, keyPrefix: 'register' }));
   }
   
   app.use(express.json());
@@ -155,7 +183,7 @@ async function bootstrap(): Promise<void> {
     const start = Date.now();
     res.on('finish', () => {
       const duration = (Date.now() - start) / 1000;
-      metrics.increment('requests_total', { method: req.method, path: req.path, status: String(res.statusCode) });
+      metrics.increment('requests_total', { method: req.method, route: typeof req.route?.path === 'string' ? req.route.path : 'unmatched', status: String(res.statusCode) });
       metrics.observe('request_duration_seconds', duration, {});
     });
     next();
@@ -164,10 +192,13 @@ async function bootstrap(): Promise<void> {
   app.use('/api', createAuthRoutes(container.authService));
 
   app.use('/api', authenticate);
+  setCapabilityLookup((project, auth) => container.projectTeams.capabilities(project, auth));
+  setTeamLookup((project, auth) => container.projectTeams.role(project, auth));
   setProjectAccessLookup(async (projectId) => {
     const p = await container.projectModule.repository.findById(projectId);
     return p ? { ownerId: p.ownerId, tenantId: p.tenantId } : null;
   });
+  setProjectResourceAuthorizer(createProjectResourceAuthorizer(container));
   app.use('/api/projects/:projectId', asyncHandler(authorizeProject));
 
   app.get(
@@ -216,10 +247,10 @@ async function bootstrap(): Promise<void> {
   );
 
   container.activityStreamHub.start();
-  container.schedulerService.start();
-  container.durableJobWorker.start();
+
   app.use('/api', createActivityStreamRoutes(container.activityStreamHub));
   app.use('/api', projectRoutes);
+  app.use('/api/projects', projectTeamRoutes);
 
   const serverStartTime = Date.now();
 
@@ -236,12 +267,20 @@ async function bootstrap(): Promise<void> {
 
   const readinessHandler = async (_req: express.Request, res: express.Response) => {
     const rag = await ragHealth.check();
-    const ready = !rag.enabled || (rag.connected && rag.pgvectorEnabled);
+    const mongodb = { enabled: Boolean(config.mongodbUri), connected: !config.mongodbUri || isMongoConnected() };
+    const projects = { driver: config.persistenceDriver, connected: true };
+    if (container.projectDatabase) {
+      try { await checkProjectDatabase(container.projectDatabase); await checkAuditStorage(container.projectDatabase); }
+      catch { projects.connected = false; }
+    }
+    const ready = projects.connected && mongodb.connected && (!rag.enabled || (rag.connected && rag.pgvectorEnabled));
     res.status(ready ? 200 : 503).json({
       status: ready ? 'ready' : 'not_ready',
       uptime: Math.round((Date.now() - serverStartTime) / 1000),
       version: config.version,
       build: config.buildTimestamp,
+      mongodb,
+      projects,
       rag,
     });
   };
@@ -249,16 +288,29 @@ async function bootstrap(): Promise<void> {
   app.get('/readiness', readinessHandler);
 
   // ── Metrics Endpoint ───────────────────────────────────────────────────
-  app.get('/metrics', authenticate, (req, res, next) => {
+  app.get('/metrics', authenticate, asyncHandler(async (req, res, next) => {
     const remote = (req.ip || '').replace(/^::ffff:/, '');
     const internalOnly = process.env.METRICS_INTERNAL_ONLY !== 'false';
     const isLoopback = remote === '127.0.0.1' || remote === '::1';
     try { assertGlobalAccess(req.auth); } catch (error) { return next(error); }
     if (!config.auth.enabled && internalOnly && !isLoopback) return next(new ForbiddenError('Metrics are restricted to the internal network'));
+    if (container.projectDatabase) {
+      const version = (await container.projectDatabase.query('SELECT version FROM testforge.project_registry')).rows[0]?.version;
+      if (version === 3) {
+        const counts = await container.projectDatabase.query('SELECT status,count(*)::int AS count FROM testforge.durable_jobs GROUP BY status');
+        for (const status of ['QUEUED','RUNNING','SUCCEEDED','FAILED','CANCELLED']) {
+          metrics.setGauge('durable_jobs', counts.rows.find(r => r.status === status)?.count ?? 0, { status });
+        }
+      }
+    }
     res.setHeader('Content-Type', 'text/plain; version=0.0.4');
     res.send(metrics.getMetrics());
-  });
+  }));
 
+  app.use('/api', qualityRoutes);
+  app.use('/api', createQualityIntelligenceRoutes(retrieval));
+  app.use('/api', historyRoutes);
+  app.use('/api', contractImpactRoutes);
   app.use('/api', apiRoutes);
   app.use('/api', environmentRoutes);
   app.use('/api', fieldDataRuleRoutes);
@@ -271,12 +323,12 @@ async function bootstrap(): Promise<void> {
   app.use('/api', createKnowledgeSearchRoutes(retrieval));
   app.use('/api', analysisRoutes);
   app.use('/api', requirementRoutes);
-  app.use('/api', createTestReviewRoutes(container.testCaseVersionService));
   app.use('/api', executionRoutes);
   app.use('/api', executionProfileRoutes);
   app.use('/api', recommendationRoutes);
   app.use('/api', pipelineRoutes);
   app.use('/api', testSuiteRoutes);
+  app.use('/api', automationRoutes);
   app.use('/api', reportRoutes);
   app.use('/api', integrationRoutes);
   app.use('/api', assertionRoutes);
@@ -314,7 +366,7 @@ async function bootstrap(): Promise<void> {
   app.use('/api', createBackupRoutes(backupService));
 
   // Initialize Webhook module
-  registerWebhookModule(app);
+  registerWebhookModule(app, container.workspaceStore);
 
   // ── 404 Not Found Handler ───────────────────────────────────────────────────
   // Must be before error handler middleware
@@ -324,7 +376,10 @@ async function bootstrap(): Promise<void> {
   // Must be registered LAST, after all routes and middleware
   app.use(errorHandler);
 
-  const server = app.listen(port, () => {
+  await container.aiProviderRepository.migrateSecrets();
+  container.schedulerService.start();
+  if (role === 'embedded') container.durableJobWorker.start();
+  const server = app.listen({ port, host: process.env.TESTFORGE_BIND_HOST || undefined }, () => {
     logger.info(`Server running on port ${port} (${config.nodeEnv})`, {
       version: config.version,
       buildTimestamp: config.buildTimestamp,
@@ -345,12 +400,17 @@ async function bootstrap(): Promise<void> {
   const shutdown = (signal: string) => {
     logger.warn(`Received ${signal}. Shutting down gracefully...`);
 
+    container.activityStreamHub.stop();
+    const schedulerDrained = container.schedulerService.stop();
+    const drained = container.durableJobWorker.stop();
     server.close(async () => {
-      container.activityStreamHub.stop();
-      container.schedulerService.stop();
-      await container.durableJobWorker.stop();
+      await schedulerDrained;
+      await drained;
       await disconnectMongo();
       await ragConnection.close();
+      await container.projectDatabase?.close();
+      await releaseWorker?.();
+      await releaseStorage();
       logger.info('HTTP server closed.');
       process.exit(0);
     });

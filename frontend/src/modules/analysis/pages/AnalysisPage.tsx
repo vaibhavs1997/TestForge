@@ -15,6 +15,7 @@ import {
   Bell,
   Users,
   Search as SearchIcon,
+  ChevronDown,
 } from 'lucide-react';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/Card';
@@ -22,6 +23,7 @@ import { Badge } from '../../../components/ui/Badge';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import { Toast } from '../../../components/shared/Toast';
 import { ConfirmDialog } from '../../../components/shared/ConfirmDialog';
+import { ProjectContextMissing } from '../../../components/shared/ProjectContextMissing';
 import { useAnalysis } from '../hooks';
 import type { AnalysisStatus, AnalysisCard } from '../types';
 
@@ -74,7 +76,7 @@ const getConfidenceColor = (confidence: number) => {
 
 export const AnalysisPage: React.FC<AnalysisPageProps> = () => {
   const { projectId: routeProjectId } = useParams<{ projectId: string }>();
-  const projectId = routeProjectId || '1';
+  const projectId = routeProjectId;
 
   const {
     analysisCards,
@@ -92,6 +94,8 @@ export const AnalysisPage: React.FC<AnalysisPageProps> = () => {
   const [toastType, setToastType] = React.useState<'success' | 'error'>('success');
   const [deleteOpen, setDeleteOpen] = React.useState(false);
   const [cardToDelete, setCardToDelete] = React.useState<AnalysisCard | undefined>(undefined);
+
+  if (!projectId) return <ProjectContextMissing />;
 
   const handleRunAnalysis = async () => {
     try {
@@ -136,7 +140,7 @@ export const AnalysisPage: React.FC<AnalysisPageProps> = () => {
 
   if (isLoading) {
     return (
-      <div className='mx-auto max-w-7xl px-6 py-8'>
+      <div className='w-full px-4 py-8 sm:px-6 lg:px-8'>
         <div className='mb-6 flex items-center justify-between'>
           <div>
             <h1 className='text-2xl font-bold text-text'>AI Project Analysis</h1>
@@ -152,7 +156,7 @@ export const AnalysisPage: React.FC<AnalysisPageProps> = () => {
 
   if (isError) {
     return (
-      <div className='mx-auto max-w-7xl px-6 py-8'>
+      <div className='w-full px-4 py-8 sm:px-6 lg:px-8'>
         <div className='mb-6 flex items-center justify-between'>
           <div>
             <h1 className='text-2xl font-bold text-text'>AI Project Analysis</h1>
@@ -167,7 +171,7 @@ export const AnalysisPage: React.FC<AnalysisPageProps> = () => {
   }
 
   return (
-    <div className='mx-auto max-w-7xl px-6 py-8'>
+    <div className='w-full px-4 py-8 sm:px-6 lg:px-8'>
       {/* Page Header */}
       <div className='mb-6 flex flex-wrap items-center justify-between gap-3'>
         <div>
@@ -318,15 +322,18 @@ export const AnalysisPage: React.FC<AnalysisPageProps> = () => {
                       </span>
                     </Badge>
                   </div>
-                  <select
-                    value={card.status}
-                    onChange={(e) => handleStatusChange(card.id, e.target.value as AnalysisStatus)}
-                    className='rounded-lg border border-border bg-background px-2 py-1 text-xs text-text focus:outline-none focus:ring-2 focus:ring-primary'
-                  >
-                    {STATUS_OPTIONS.map((s) => (
-                      <option key={s} value={s}>{s}</option>
-                    ))}
-                  </select>
+                  <div className='relative min-w-[8.5rem]'>
+                    <select
+                      value={card.status}
+                      onChange={(e) => handleStatusChange(card.id, e.target.value as AnalysisStatus)}
+                      className='h-10 w-full appearance-none rounded-xl border border-primary/70 bg-background/90 px-3 pr-9 text-sm font-medium text-text shadow-sm outline-none transition-colors hover:border-primary focus:border-primary focus:ring-2 focus:ring-primary/30'
+                    >
+                      {STATUS_OPTIONS.map((s) => (
+                        <option key={s} value={s}>{s}</option>
+                      ))}
+                    </select>
+                    <ChevronDown className='pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-secondary' aria-hidden='true' />
+                  </div>
                 </div>
               </Card>
             );

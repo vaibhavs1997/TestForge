@@ -13,6 +13,7 @@ vite_build_output.txt
 
 # Environment variables
 .env
+.env.staging
 .env.local
 .env.*.local
 
@@ -38,6 +39,13 @@ Thumbs.db
 backend/data/**
 !backend/data/README.md
 
+# Root-level runtime snapshots (generated locally; not source fixtures)
+data/**
+
 # Graphify (local codebase knowledge graph for Cursor MCP)
 graphify-out/
 **/graphify-out/
+
+# Playwright failure artifacts
+playwright-report/
+test-results/

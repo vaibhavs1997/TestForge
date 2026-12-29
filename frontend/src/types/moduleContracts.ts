@@ -78,6 +78,7 @@ export interface DocumentationDto extends TimestampedDto {
 }
 
 export interface DatasetDto extends TimestampedDto {
+  columnCount?: number;
   id: string;
   projectId: string;
   name: string;

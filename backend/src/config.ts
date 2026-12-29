@@ -18,8 +18,27 @@ export interface AppConfig {
   ai: AiCapabilityConfig;
 }
 
+/** Staging intentionally follows the same safety requirements as production. */
+function isDeploymentEnvironment(nodeEnv: string): boolean {
+  return nodeEnv === 'production' || nodeEnv === 'staging';
+}
+
+function assertSecretStoreKey(value: string | undefined, required: boolean): void {
+  if (!value) {
+    if (required) {
+      throw new Error('Configuration validation failed. TESTFORGE_SECRET_STORE_KEY is required in staging/production. Provide a base64-encoded 32-byte key; it is never generated automatically in a deployment.');
+    }
+    return;
+  }
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(value) || Buffer.from(value, 'base64').length !== 32) {
+    throw new Error('Configuration validation failed. TESTFORGE_SECRET_STORE_KEY must be a base64-encoded 32-byte key.');
+  }
+}
+
 /** Configuration boundary for the optional PostgreSQL/pgvector RAG subsystem. */
-export interface RagDatabaseConfig {
+export type RagDatabaseConfig = PostgresConfig;
+export interface PostgresConfig {
+  statementTimeoutMs?: number;
   enabled: boolean;
   databaseUrl?: string;
   connectionTimeoutMs: number;
@@ -38,7 +57,26 @@ export interface EmbeddingConfig {
 }
 export interface AiCapabilityConfig { enabled: boolean; defaultProvider?: string; defaultModel?: string; fallbackProvider?: string; fallbackModel?: string; timeoutMs: number; retryLimit: number; temperature: number; externalGovernanceMode: 'ALLOW' | 'REDACT' | 'LOCAL_ONLY'; }
 
-export type PersistenceDriver = 'json' | 'memory' | 'sqlite';
+export type PersistenceDriver = 'json' | 'memory' | 'sqlite' | 'postgres';
+
+export function persistenceDriverFor(env: NodeJS.ProcessEnv): PersistenceDriver {
+  const driver = env.PERSISTENCE_DRIVER?.trim().toLowerCase() || 'json';
+  if (driver === 'json' || driver === 'memory' || driver === 'sqlite' || driver === 'postgres') return driver;
+  throw new Error('Unsupported PERSISTENCE_DRIVER.');
+}
+
+export function projectDatabaseConfig(env: NodeJS.ProcessEnv): PostgresConfig {
+  const databaseUrl = env.TESTFORGE_PROJECT_DATABASE_URL?.trim();
+  try {
+    const url = new URL(databaseUrl || '');
+    if (!['postgres:', 'postgresql:'].includes(url.protocol) || !url.hostname || url.pathname.length < 2 ||
+        url.search || url.hash) throw new Error();
+  } catch {
+    throw new Error('TESTFORGE_PROJECT_DATABASE_URL must specify a PostgreSQL host and database without URL options.');
+  }
+  return { enabled: true, databaseUrl, statementTimeoutMs: 30000, connectionTimeoutMs: 5000, maxPoolSize: 5,
+    ssl: isDeploymentEnvironment(env.NODE_ENV || '') || env.TESTFORGE_PROJECT_DATABASE_TLS === 'true' };
+}
 
 export interface AuthConfig {
   enabled: boolean;
@@ -75,7 +113,8 @@ export function getAuthConfig(env: NodeJS.ProcessEnv = process.env): AuthConfig 
 }
 
 export function getEnterpriseAuthConfig(env: NodeJS.ProcessEnv = process.env): EnterpriseAuthConfig {
-  return { requireLogin: Boolean(env.MONGODB_URI?.trim()) };
+  const authEnabledOverride = env.TESTFORGE_AUTH_ENABLED?.trim().toLowerCase();
+  return { requireLogin: authEnabledOverride === 'false' ? false : Boolean(env.MONGODB_URI?.trim()) };
 }
 
 export const APP_VERSION = process.env.npm_package_version || '0.1.0';
@@ -97,13 +136,20 @@ export function validateConfig(env: NodeJS.ProcessEnv = process.env): AppConfig 
     throw new Error(`Configuration validation failed. PORT must be a valid port number, got: ${env.PORT}`);
   }
 
-  const driverRaw = (env.PERSISTENCE_DRIVER || 'json').toLowerCase();
-  const persistenceDriver: PersistenceDriver =
-    driverRaw === 'memory' || driverRaw === 'sqlite' ? driverRaw : 'json';
+  const persistenceDriver = persistenceDriverFor(env);
+  if (persistenceDriver === 'postgres') projectDatabaseConfig(env);
 
   const mongodbUri = env.MONGODB_URI?.trim() || undefined;
   const auth = getAuthConfig(env);
   const nodeEnv = env.NODE_ENV || 'development';
+  const deploymentEnvironment = isDeploymentEnvironment(nodeEnv);
+  assertSecretStoreKey(env.TESTFORGE_SECRET_STORE_KEY?.trim(), deploymentEnvironment);
+  if (deploymentEnvironment && auth.jwtSecret && Buffer.byteLength(auth.jwtSecret, 'utf8') < 32) {
+    throw new Error('Configuration validation failed. TESTFORGE_JWT_SECRET must contain at least 32 bytes in staging/production.');
+  }
+  if (deploymentEnvironment && auth.apiKey && Buffer.byteLength(auth.apiKey, 'utf8') < 32) {
+    throw new Error('Configuration validation failed. TESTFORGE_API_KEY must contain at least 32 bytes in staging/production.');
+  }
   const runtimeMode = env.RUNTIME_COORDINATION_MODE === 'distributed' ? 'distributed' : 'local-node';
   const ragEnabled = env.RAG_ENABLED?.trim().toLowerCase() === 'true';
   const embeddingEnabled = env.EMBEDDING_ENABLED?.trim().toLowerCase() === 'true';
@@ -130,18 +176,28 @@ export function validateConfig(env: NodeJS.ProcessEnv = process.env): AppConfig 
   if (embeddingEnabled && embeddingProvider === 'ollama' && !ollamaBaseUrl) {
     throw new Error('Configuration validation failed. Ollama embeddings require OLLAMA_BASE_URL.');
   }
-  if (nodeEnv === 'production' && env.BACKEND_REPLICAS && Number(env.BACKEND_REPLICAS) > 1 && runtimeMode !== 'distributed') {
-    throw new Error('Configuration validation failed. Multi-instance production requires RUNTIME_COORDINATION_MODE=distributed with atomic job/lease adapters.');
+  if (env.BACKEND_REPLICAS && Number(env.BACKEND_REPLICAS) !== 1) {
+    throw new Error('Configuration validation failed. Only one backend replica is supported.');
+  }
+  if (deploymentEnvironment && (persistenceDriver === 'json' || persistenceDriver === 'postgres') && env.TESTFORGE_ALLOW_SINGLE_NODE_JSON !== 'true') {
+    throw new Error('Configuration validation failed. JSON persistence is single-node only. Set TESTFORGE_ALLOW_SINGLE_NODE_JSON=true only for an explicitly single-node deployment, or configure durable database-backed repositories.');
+  }
+  if (runtimeMode === 'distributed') {
+    throw new Error('Configuration validation failed. Distributed execution is unavailable while jobs and scheduler leases use files.');
   }
   const defaultCorsOrigin =
     nodeEnv === 'production'
       ? 'https://your-domain.com'
       : 'http://localhost:3000,http://localhost:5173';
+  const corsOrigin = env.CORS_ORIGIN?.trim() || defaultCorsOrigin;
+  if (deploymentEnvironment && (!env.CORS_ORIGIN?.trim() || corsOrigin === '*')) {
+    throw new Error('Configuration validation failed. CORS_ORIGIN must be an explicit non-wildcard public origin in staging/production.');
+  }
 
   // Require authentication in production
-  if (nodeEnv === 'production' && !auth.enabled) {
+  if (deploymentEnvironment && (!auth.enabled || (!auth.apiKey && !auth.jwtSecret && !auth.enterpriseLogin))) {
     throw new Error(
-      'Configuration validation failed. Authentication is required in production. Set TESTFORGE_API_KEY or TESTFORGE_JWT_SECRET.'
+      'Configuration validation failed. Authentication is required in staging/production. Set TESTFORGE_API_KEY or TESTFORGE_JWT_SECRET.'
     );
   }
 
@@ -150,7 +206,7 @@ export function validateConfig(env: NodeJS.ProcessEnv = process.env): AppConfig 
     nodeEnv,
     dbPath: env.DB_PATH || './data/testforge.db',
     persistenceDriver,
-    corsOrigin: env.CORS_ORIGIN?.trim() || defaultCorsOrigin,
+    corsOrigin,
     logLevel: env.LOG_LEVEL || 'info',
     version: env.npm_package_version || APP_VERSION,
     buildTimestamp: env.BUILD_TIMESTAMP || BUILD_TIMESTAMP,

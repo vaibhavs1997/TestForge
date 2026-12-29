@@ -15,7 +15,6 @@ import type {
 } from '../../domain/ai-provider/index.js';
 import { AIProviderRegistry } from './AIProviderRegistry.js';
 import { AIProviderResolutionService } from './AIProviderResolutionService.js';
-import { getOllamaEnvConfig } from '../../config/ollamaEnv.js';
 import { DEFAULT_TIMEOUT_MS, DEFAULT_MAX_TOKENS } from '../../constants/defaults.js';
 
 export interface CreateAIProviderInput {
@@ -107,18 +106,15 @@ export class ManageAIProviders {
     return provider;
   }
 
-  async listByProject(projectId: string): Promise<AIProviderEntity[]> {
-    await this.ensureOllamaFromEnv(projectId);
-    return this.providerRepository.findByProject(projectId);
+  async listByProject(projectId: string): Promise<Array<AIProviderEntity & { capability: string; status: string }>> {
+    return (await this.providerRepository.findByProject(projectId)).map(provider => this.withStatus(provider));
   }
 
   async listEnabled(projectId: string): Promise<AIProviderEntity[]> {
-    await this.ensureOllamaFromEnv(projectId);
     return this.providerRepository.findEnabled(projectId);
   }
 
   async getDefault(projectId: string): Promise<AIProviderEntity | null> {
-    await this.ensureOllamaFromEnv(projectId);
     return this.providerRepository.findDefault(projectId);
   }
 
@@ -231,9 +227,11 @@ export class ManageAIProviders {
   }
 
   /** List all registered adapters with metadata. */
-  listAdapters(): { type: AIProviderType; category: string }[] {
-    return this.registry.listAdapters().map(a => ({ type: a.type, category: a.category }));
+  listAdapters(): { type: AIProviderType; category: string; capability: string; productionReady: boolean }[] {
+    return this.registry.listAdapters().map(a => ({ type: a.type, category: a.category, capability: a.capability, productionReady: a.capability === 'LIVE' || a.capability === 'LOCAL' }));
   }
+
+  private withStatus(provider: AIProviderEntity): AIProviderEntity & { capability: string; status: string } { const capability = this.registry.resolve(provider.provider).capability; return Object.assign(provider, { capability, status: !provider.enabled ? 'DISABLED' : capability === 'SIMULATED' ? 'SIMULATED' : capability === 'UNAVAILABLE' ? 'UNAVAILABLE' : 'CONFIGURED' }); }
 
   /** Clear the default flag on all providers for a project. */
   private async clearDefault(projectId: string): Promise<void> {
@@ -245,44 +243,6 @@ export class ManageAIProviders {
     }
   }
 
-  /**
-   * When OLLAMA_BASE_URL is set in `.env`, ensure each project has a usable Ollama provider
-   * (in-memory store is empty after restart until users add one in the UI).
-   */
-  private async ensureOllamaFromEnv(projectId: string): Promise<void> {
-    const envOllama = getOllamaEnvConfig();
-    if (!envOllama) {
-      return;
-    }
-
-    const existing = await this.providerRepository.findByProjectAndType(projectId, 'Ollama');
-    const fromEnv = existing.find((p) => p.name === 'Ollama (from .env)');
-    if (fromEnv) {
-      await this.providerRepository.update(fromEnv.id, {
-        endpoint: envOllama.baseUrl,
-        model: envOllama.model,
-        timeout: envOllama.timeout,
-      });
-      return;
-    }
-    if (existing.length > 0) {
-      return;
-    }
-
-    const projectProviders = await this.providerRepository.findByProject(projectId);
-    const hasDefault = projectProviders.some((p) => p.isDefault);
-
-    await this.create({
-      projectId,
-      name: 'Ollama (from .env)',
-      provider: 'Ollama',
-      model: envOllama.model,
-      endpoint: envOllama.baseUrl,
-      timeout: envOllama.timeout,
-      enabled: true,
-      default: !hasDefault,
-    });
-  }
 }
 
 export default ManageAIProviders;

@@ -1,7 +1,7 @@
 // BaseAIProviderAdapter - Shared placeholder logic for all AI provider adapters.
 // Every adapter exposes: validateConfiguration(), estimateCost(), estimateTokens(),
 // generate(), stream(), health().
-// For now, generate() returns deterministic placeholder responses with NO external API calls.
+// Live and local adapters override generate(). Streaming delegates to that implementation.
 
 import type {
   AIProviderAdapter,
@@ -12,12 +12,14 @@ import type {
   AIProviderStreamChunk,
   AIProviderHealthResult,
   AIProviderType,
+  AIProviderCapability,
 } from '../../../domain/ai-provider/index.js';
 import { DEFAULT_TIMEOUT_MS, DEFAULT_MAX_TOKENS } from '../../../constants/defaults.js';
 
 export abstract class BaseAIProviderAdapter implements AIProviderAdapter {
   abstract readonly type: AIProviderType;
   abstract readonly category: string;
+  readonly capability: AIProviderCapability = 'SIMULATED';
 
   /** Default model name used when config.model is empty. */
   protected abstract readonly defaultModel: string;
@@ -118,49 +120,9 @@ export abstract class BaseAIProviderAdapter implements AIProviderAdapter {
     messages: AIProviderMessage[],
     options?: AIProviderGenerateOptions
   ): AsyncGenerator<AIProviderStreamChunk> {
-    const model = config.model || this.defaultModel;
-    const maxTokens = options?.maxTokens ?? config.maxTokens ?? this.defaultMaxTokens;
-    const temperature = options?.temperature ?? config.temperature ?? 0.7;
-    const topP = options?.topP ?? config.topP ?? 1;
-
-    const inputText = messages.map(m => `${m.role}: ${m.content}`).join('\n');
-    const inputTokens = Math.ceil(inputText.length / 4);
-    const outputTokens = Math.min(maxTokens, Math.max(64, Math.ceil(inputText.length / 8)));
-
-    const content = this.buildPlaceholderResponse(config, messages, model, temperature, topP, maxTokens);
-
-    // Stream the placeholder response in chunks (deterministic, no external calls).
-    const chunkSize = 32;
-    let index = 0;
-    for (let i = 0; i < content.length; i += chunkSize) {
-      const chunk = content.slice(i, i + chunkSize);
-      yield {
-        content: chunk,
-        done: false,
-        index,
-      };
-      index++;
-    }
-
-    const usage = {
-      promptTokens: inputTokens,
-      completionTokens: outputTokens,
-      totalTokens: inputTokens + outputTokens,
-    };
-
-    const cost = {
-      inputCost: (inputTokens / 1000) * this.inputCostPer1K,
-      outputCost: (outputTokens / 1000) * this.outputCostPer1K,
-      totalCost: ((inputTokens / 1000) * this.inputCostPer1K) + ((outputTokens / 1000) * this.outputCostPer1K),
-    };
-
-    yield {
-      content: '',
-      done: true,
-      index,
-      usage,
-      cost,
-    };
+    const result = await this.generate(config, messages, options);
+    yield { content: result.content, done: false, index: 0 };
+    yield { content: '', done: true, index: 1, usage: result.usage, cost: result.cost };
   }
 
   async health(config: AIProviderConfig): Promise<AIProviderHealthResult> {
@@ -174,8 +136,8 @@ export abstract class BaseAIProviderAdapter implements AIProviderAdapter {
     }
     // Placeholder health check - NO external API calls.
     return {
-      healthy: true,
-      message: `${this.category} provider "${config.name}" is configured and ready (placeholder health check).`,
+      healthy: false,
+      message: `${this.category} provider "${config.name}" has no live connection (${this.capability}).`,
       details: {
         provider: this.type,
         model: config.model || this.defaultModel,

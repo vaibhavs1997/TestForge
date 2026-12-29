@@ -1,8 +1,7 @@
+import { workspaceDirectories, readJsonArray, writeJsonArray } from '../persistence/WorkspaceStore.js';
 // DocumentationRepository - File-based repository implementation for Documentation
-import * as fs from 'fs';
 import * as path from 'path';
 import { Documentation } from '../../domain/knowledge/DocumentationEntity.js';
-import { readJsonArray, writeJsonArray } from '../persistence/JsonFileStore.js';
 
 function getDataRoot(): string {
   return path.join(process.cwd(), 'data', 'knowledge');
@@ -17,15 +16,7 @@ export class DocumentationRepository {
     return path.join(this.getProjectDir(projectId), 'documentation.json');
   }
 
-  private ensureProjectDir(projectId: string): void {
-    const dir = this.getProjectDir(projectId);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-  }
-
   async create(doc: Documentation): Promise<Documentation> {
-    this.ensureProjectDir(doc.projectId);
     const filePath = this.getFilePath(doc.projectId);
     const items = await this.readItems(filePath);
     items.push(doc);
@@ -34,7 +25,7 @@ export class DocumentationRepository {
   }
 
   async update(id: string, data: Partial<Documentation>): Promise<Documentation> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const filePath = this.getFilePath(projectId);
       const items = await this.readItems(filePath);
@@ -50,7 +41,7 @@ export class DocumentationRepository {
   }
 
   async delete(id: string): Promise<void> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const filePath = this.getFilePath(projectId);
       const items = await this.readItems(filePath);
@@ -63,7 +54,7 @@ export class DocumentationRepository {
   }
 
   async findById(id: string): Promise<Documentation | null> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const filePath = this.getFilePath(projectId);
       const items = await this.readItems(filePath);
@@ -85,7 +76,7 @@ export class DocumentationRepository {
   }
 
   async list(): Promise<Documentation[]> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     const allItems: Documentation[] = [];
     for (const projectId of projectIds) {
       const filePath = this.getFilePath(projectId);
@@ -93,14 +84,6 @@ export class DocumentationRepository {
       allItems.push(...items);
     }
     return allItems;
-  }
-
-  private listProjectIds(): string[] {
-    if (!fs.existsSync(getDataRoot())) return [];
-    return fs.readdirSync(getDataRoot()).filter((name) => {
-      const fullPath = path.join(getDataRoot(), name);
-      return fs.statSync(fullPath).isDirectory();
-    });
   }
 
   private async readItems(filePath: string): Promise<Documentation[]> {

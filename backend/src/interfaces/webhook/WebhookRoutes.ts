@@ -1,10 +1,10 @@
+import { requiredPermission } from '../middleware/auth.js';
 // Webhook API routes
 import { Router, Request, Response } from 'express';
 import { ListWebhooks, GetWebhook, CreateWebhook, UpdateWebhook, DeleteWebhook } from '../../application/webhook/WebhookUseCases.js';
 import { assertProjectAccess, authorizeResource } from '../middleware/auth.js';
 import { ForbiddenError } from '../../shared/errors.js';
 import { getAuthConfig } from '../../config.js';
-import { asyncHandler } from '../middleware/AsyncHandler.js';
 
 export function createWebhookRoutes(
   listWebhooks: ListWebhooks,
@@ -24,7 +24,7 @@ export function createWebhookRoutes(
     try {
       const projectId = req.query.projectId as string | undefined;
       if (!projectId && getAuthConfig().enabled && req.auth?.projectIds !== '*') throw new ForbiddenError('projectId is required');
-      if (projectId) await assertProjectAccess(projectId, req.auth);
+      if (projectId) await assertProjectAccess(projectId, req.auth, requiredPermission(req.method, req.originalUrl.split('?')[0]));
       const webhooks = await listWebhooks.execute(projectId);
       res.json({ success: true, data: webhooks });
     } catch (err) {
@@ -40,7 +40,7 @@ export function createWebhookRoutes(
         res.status(404).json({ success: false, message: `Webhook with id ${req.params.id} not found` });
         return;
       }
-      await assertProjectAccess(webhook.projectId, req.auth);
+      await assertProjectAccess(webhook.projectId, req.auth, requiredPermission(req.method, req.originalUrl.split('?')[0]));
       res.json({ success: true, data: webhook });
     } catch (err) { throw err; }
   });
@@ -55,7 +55,7 @@ export function createWebhookRoutes(
         return;
       }
 
-      await assertProjectAccess(projectId, req.auth);
+      await assertProjectAccess(projectId, req.auth, requiredPermission(req.method, req.originalUrl.split('?')[0]));
 
       const webhook = await createWebhook.execute({ projectId, url, events, headers });
       res.status(201).json({ success: true, data: webhook });
@@ -73,7 +73,7 @@ export function createWebhookRoutes(
         res.status(404).json({ success: false, message: `Webhook with id ${req.params.id} not found` });
         return;
       }
-      await assertProjectAccess(existing.projectId, req.auth);
+      await assertProjectAccess(existing.projectId, req.auth, requiredPermission(req.method, req.originalUrl.split('?')[0]));
       const webhook = await updateWebhook.execute(req.params.id, { url, events, active, headers });
       res.json({ success: true, data: webhook });
     } catch (err) { throw err; }
@@ -87,7 +87,7 @@ export function createWebhookRoutes(
         res.status(404).json({ success: false, message: `Webhook with id ${req.params.id} not found` });
         return;
       }
-      await assertProjectAccess(existing.projectId, req.auth);
+      await assertProjectAccess(existing.projectId, req.auth, requiredPermission(req.method, req.originalUrl.split('?')[0]));
       await deleteWebhook.execute(req.params.id);
       res.json({ success: true, message: `Webhook ${req.params.id} deleted` });
     } catch (err) { throw err; }

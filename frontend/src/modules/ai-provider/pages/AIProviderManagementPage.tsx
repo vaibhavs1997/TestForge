@@ -1,12 +1,12 @@
+import { useClientPagination } from '../../../hooks/useClientPagination';
+import { ClientPageControls } from '../../../components/tables/ClientPageControls';
 // AIProviderManagementPage - Manages AI provider configurations for a project.
 // Features: Provider list, cards, default provider, enable/disable, test connection,
 // configuration editor, search, filters, model selector, cost estimation preview, health indicator.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useAIProviders, useAIProviderTypes } from '../hooks';
+import { useAIProviders, useAIProviderAdapters, useAIProviderTypes } from '../hooks';
 import { aiProviderService } from '../services';
 import type { AIProvider, AIProviderType, AIProviderFormData } from '../types';
-import { AdminPageIntro } from '../../../components/shared/AdminPageIntro';
-import { WorkflowOptionalBanner } from '../../../components/shared/WorkflowOptionalBanner';
 import { getApiErrorMessage } from '../../../services/apiHelpers';
 
 interface AIProviderManagementPageProps {
@@ -84,13 +84,13 @@ function FilterSelect({ value, options, onChange, ariaLabel }: FilterSelectProps
         aria-label={ariaLabel}
         aria-expanded={open}
         onClick={() => setOpen(current => !current)}
-        className="flex h-10 w-full items-center justify-between rounded-xl border border-border bg-background/80 px-3 text-left text-sm text-text outline-none transition-colors hover:border-primary/60 focus:border-primary"
+        className="flex h-10 w-full items-center justify-between rounded-xl border border-border bg-background px-3 text-left text-sm text-text outline-none transition-colors hover:border-primary/60 focus:border-primary"
       >
         <span>{selectedOption?.label}</span>
         <span className={`ml-3 text-xs text-text-secondary transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true">v</span>
       </button>
       {open && (
-        <div className="absolute left-0 top-full z-30 mt-1 w-full overflow-hidden rounded-xl border border-border bg-surface p-1 shadow-xl">
+        <div className="theme-select-menu absolute left-0 top-full z-30 mt-1 w-full overflow-hidden rounded-xl border border-border bg-background p-1 shadow-xl">
           {options.map(option => (
             <button
               key={option.value}
@@ -99,10 +99,10 @@ function FilterSelect({ value, options, onChange, ariaLabel }: FilterSelectProps
                 onChange(option.value);
                 setOpen(false);
               }}
-              className={`block w-full rounded-lg px-3 py-2 text-left text-sm transition-colors ${
+              className={`theme-select-option block w-full rounded-lg px-3 py-2 text-left text-sm transition-colors ${
                 option.value === value
                   ? 'bg-primary/15 text-primary'
-                  : 'text-text hover:bg-background/60'
+                  : 'text-text hover:bg-surface'
               }`}
             >
               {option.label}
@@ -117,6 +117,15 @@ function FilterSelect({ value, options, onChange, ariaLabel }: FilterSelectProps
 export function AIProviderManagementPage({ projectId }: AIProviderManagementPageProps) {
   const { providers, loading, error, refetch } = useAIProviders(projectId);
   const { types } = useAIProviderTypes();
+  const { adapters } = useAIProviderAdapters();
+  const capabilityLabel = (type: AIProviderType) => {
+    const capability = adapters.find(adapter => adapter.type === type)?.capability;
+    if (capability === 'SIMULATED') return 'Simulated only';
+    if (capability === 'UNAVAILABLE') return 'Unavailable';
+    if (capability === 'LOCAL') return 'Local adapter';
+    if (capability === 'LIVE') return 'Live adapter';
+    return 'Capability unverified';
+  };
   const [searchQuery, setSearchQuery] = useState('');
   const [filterProvider, setFilterProvider] = useState<AIProviderType | ''>('');
   const [filterStatus, setFilterStatus] = useState<'all' | 'enabled' | 'disabled'>('all');
@@ -139,6 +148,7 @@ export function AIProviderManagementPage({ projectId }: AIProviderManagementPage
     if (!formData.name.trim()) return 'Provider name is required.';
     if (!formData.model.trim()) return 'Model is required.';
 
+    if (['Azure OpenAI', 'AWS Bedrock'].includes(formData.provider) && !formData.endpoint.trim()) return 'A cloud resource endpoint is required.';
     if (formData.endpoint.trim()) {
       try {
         const endpoint = new URL(formData.endpoint.trim());
@@ -150,7 +160,7 @@ export function AIProviderManagementPage({ projectId }: AIProviderManagementPage
       }
     }
 
-    if (!allowBlankApiKey && ['OpenAI', 'Groq'].includes(formData.provider) && !formData.apiKey.trim()) {
+    if (!allowBlankApiKey && ['OpenAI', 'Groq', 'Azure OpenAI', 'AWS Bedrock'].includes(formData.provider) && !formData.apiKey.trim()) {
       return `API key is required for ${formData.provider}.`;
     }
 
@@ -175,6 +185,7 @@ export function AIProviderManagementPage({ projectId }: AIProviderManagementPage
       return true;
     });
   }, [providers, searchQuery, filterProvider, filterStatus]);
+  const listPage = useClientPagination(filteredProviders);
 
   const handleCreate = async () => {
     const validationError = validateForm();
@@ -351,28 +362,7 @@ export function AIProviderManagementPage({ projectId }: AIProviderManagementPage
   if (error) return <div className="p-4 text-red-500">Error: {String(error)}</div>;
 
   return (
-    <div className="w-full max-w-none p-6">
-      <WorkflowOptionalBanner
-        description="Configure models used for test design and assertions. The default project provider is used when you generate from Requirements."
-        projectId={projectId}
-        primaryLink={{ label: 'Requirements', path: `/projects/${projectId}/requirements` }}
-      />
-      <AdminPageIntro
-        title="AI providers"
-        description="Manage LLM connections, defaults, and health for this project."
-      >
-        <button
-          onClick={() => {
-            setFormData(EMPTY_FORM);
-            setFormError('');
-            setShowCreateModal(true);
-          }}
-          className="rounded bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90"
-        >
-          + Add provider
-        </button>
-      </AdminPageIntro>
-
+    <div className="w-full px-4 py-6 lg:px-8">
       {/* Filters */}
       <div className="mb-6 rounded-2xl border border-border bg-surface p-4">
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
@@ -412,6 +402,18 @@ export function AIProviderManagementPage({ projectId }: AIProviderManagementPage
             />
           </div>
         </div>
+        <div className="mt-4 flex justify-end">
+          <button
+            onClick={() => {
+              setFormData(EMPTY_FORM);
+              setFormError('');
+              setShowCreateModal(true);
+            }}
+            className="rounded bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90"
+          >
+            + Add provider
+          </button>
+        </div>
       </div>
 
       {/* Provider Cards */}
@@ -421,7 +423,7 @@ export function AIProviderManagementPage({ projectId }: AIProviderManagementPage
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {filteredProviders.map((provider) => (
+          {listPage.items.map((provider) => (
             <div
               key={provider.id}
               className="rounded-lg border border-border bg-surface p-5 hover:shadow-md transition-shadow"
@@ -431,6 +433,7 @@ export function AIProviderManagementPage({ projectId }: AIProviderManagementPage
                   <span className={`px-2 py-1 text-xs font-medium rounded ${getProviderColor(provider.provider)}`}>
                     {provider.provider}
                   </span>
+                  {provider.capability && <span className={`px-2 py-1 text-xs font-medium rounded ${provider.capability === 'SIMULATED' ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-800'}`}>{provider.capability === 'SIMULATED' ? 'Simulated — not production AI' : provider.capability}</span>}
                   {provider.isDefault && (
                     <span className="px-2 py-1 text-xs font-medium rounded bg-yellow-100 text-yellow-800">
                       Default
@@ -449,6 +452,7 @@ export function AIProviderManagementPage({ projectId }: AIProviderManagementPage
 
               <h3 className="mt-3 text-lg font-semibold">{provider.name}</h3>
               <p className="text-sm text-text-secondary">Model: {provider.model}</p>
+              {provider.status && <p className={`mt-1 text-xs ${provider.status === 'UNREACHABLE' ? 'text-red-600' : provider.status === 'SIMULATED' ? 'text-amber-700' : 'text-text-secondary'}`}>Status: {provider.status}</p>}
 
               {/* Health indicator */}
               <div className="mt-3">
@@ -534,10 +538,11 @@ export function AIProviderManagementPage({ projectId }: AIProviderManagementPage
         </div>
       )}
 
+      <ClientPageControls {...listPage} />
       {/* Create/Edit Modal */}
       {(showCreateModal || isEditing) && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-border bg-surface p-6 text-text shadow-2xl">
+        <div className="app-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="app-modal-panel max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-border p-6 text-text shadow-2xl">
             <div className="flex justify-between items-center mb-4">
               <h2 className="text-xl font-bold text-text">
                 {isEditing ? 'Edit AI Provider' : 'Add AI Provider'}
@@ -583,7 +588,7 @@ export function AIProviderManagementPage({ projectId }: AIProviderManagementPage
                     className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-text focus:border-primary focus:outline-none"
                   >
                     {types.map(type => (
-                      <option key={type} value={type}>{type}</option>
+                      <option key={type} value={type}>{type} ({capabilityLabel(type)})</option>
                     ))}
                   </select>
                 </div>
@@ -608,15 +613,15 @@ export function AIProviderManagementPage({ projectId }: AIProviderManagementPage
                     value={formData.endpoint}
                     onChange={(e) => setFormData({ ...formData, endpoint: e.target.value })}
                     className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-text placeholder:text-text-secondary focus:border-primary focus:outline-none"
-                    placeholder="https://api.openai.com/v1"
+                    placeholder={formData.provider === 'Azure OpenAI' ? 'https://RESOURCE.openai.azure.com' : formData.provider === 'AWS Bedrock' ? 'https://bedrock-runtime.REGION.amazonaws.com' : 'https://api.openai.com/v1'}
                   />
                   <p className="mt-1 text-xs text-text-secondary">
-                    Optional for OpenAI and Groq. Leave blank to use the provider default.
+                     {['Azure OpenAI', 'AWS Bedrock'].includes(formData.provider) ? 'Enter the cloud resource HTTPS endpoint.' : 'Leave blank to use the provider default.'}
                   </p>
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-text">
-                    API Key{['OpenAI', 'Groq'].includes(formData.provider) ? ' *' : ''}
+                    API Key{['OpenAI', 'Groq', 'Azure OpenAI', 'AWS Bedrock'].includes(formData.provider) ? ' *' : ''}
                   </label>
                   <input
                     type="password"
@@ -745,12 +750,12 @@ export function AIProviderManagementPage({ projectId }: AIProviderManagementPage
       )}
 
       {deleteTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+        <div className="app-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="delete-provider-title"
-            className="w-full max-w-md rounded-2xl border border-border bg-surface p-6 text-text shadow-2xl"
+            className="app-modal-panel w-full max-w-md rounded-2xl border border-border p-6 text-text shadow-2xl"
           >
             <h2 id="delete-provider-title" className="text-lg font-semibold text-text">
               Delete AI provider?
@@ -789,8 +794,8 @@ export function AIProviderManagementPage({ projectId }: AIProviderManagementPage
 
       {/* Test Connection Modal */}
       {showTestModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-border bg-surface p-6 text-text shadow-2xl">
+        <div className="app-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="app-modal-panel w-full max-w-md rounded-2xl border border-border p-6 text-text shadow-2xl">
             <div className="flex justify-between items-center mb-4">
               <h2 className="text-xl font-bold text-text">Test Connection</h2>
               <button

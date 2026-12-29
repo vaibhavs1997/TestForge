@@ -16,6 +16,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui
 import { Badge } from '../../../components/ui/Badge';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import { Toast } from '../../../components/shared/Toast';
+import { ProjectContextMissing } from '../../../components/shared/ProjectContextMissing';
 import { useRecommendations } from '../hooks';
 import type { Recommendation } from '../types';
 
@@ -46,8 +47,12 @@ const STATUS_OPTIONS = ['Pending', 'Accepted', 'Dismissed', 'Marked Later'];
 
 export const RecommendationsPage: React.FC<RecommendationsPageProps> = () => {
   const { projectId: routeProjectId } = useParams<{ projectId: string }>();
-  const projectId = routeProjectId || '1';
+  const projectId = routeProjectId;
+  if (!projectId) return <ProjectContextMissing />;
+  return <RecommendationsPageContent projectId={projectId} />;
+};
 
+const RecommendationsPageContent: React.FC<{ projectId: string }> = ({ projectId }) => {
   const {
     data: recommendations = [],
     isLoading,
@@ -89,7 +94,7 @@ export const RecommendationsPage: React.FC<RecommendationsPageProps> = () => {
 
   if (isLoading) {
     return (
-      <div className='mx-auto max-w-7xl px-6 py-8'>
+      <div className='w-full px-4 py-8 sm:px-6 lg:px-8'>
         <div className='mb-6 flex items-center justify-between'>
           <div>
             <h1 className='text-2xl font-bold text-text'>Project Recommendations</h1>
@@ -105,7 +110,7 @@ export const RecommendationsPage: React.FC<RecommendationsPageProps> = () => {
 
   if (isError) {
     return (
-      <div className='mx-auto max-w-7xl px-6 py-8'>
+      <div className='w-full px-4 py-8 sm:px-6 lg:px-8'>
         <div className='mb-6 flex items-center justify-between'>
           <div>
             <h1 className='text-2xl font-bold text-text'>Project Recommendations</h1>
@@ -120,7 +125,7 @@ export const RecommendationsPage: React.FC<RecommendationsPageProps> = () => {
   }
 
   return (
-    <div className='mx-auto max-w-7xl px-6 py-8'>
+    <div className='w-full px-4 py-8 sm:px-6 lg:px-8'>
       {/* Page Header */}
       <div className='mb-6 flex flex-wrap items-center justify-between gap-3'>
         <div>

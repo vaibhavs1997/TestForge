@@ -1,8 +1,7 @@
+import { workspaceDirectories, readJsonArray, writeJsonArray } from '../persistence/WorkspaceStore.js';
 // DependencyRepository - File-based repository implementation for Dependencies
-import * as fs from 'fs';
 import * as path from 'path';
 import { Dependency } from '../../domain/knowledge/DependencyEntity.js';
-import { readJsonArray, writeJsonArray } from '../persistence/JsonFileStore.js';
 
 function getDataRoot(): string {
   return path.join(process.cwd(), 'data', 'knowledge');
@@ -17,15 +16,7 @@ export class DependencyRepository {
     return path.join(this.getProjectDir(projectId), 'dependencies.json');
   }
 
-  private ensureProjectDir(projectId: string): void {
-    const dir = this.getProjectDir(projectId);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-  }
-
   async create(dependency: Dependency): Promise<Dependency> {
-    this.ensureProjectDir(dependency.projectId);
     const filePath = this.getFilePath(dependency.projectId);
     const items = await this.readItems(filePath);
     items.push(dependency);
@@ -34,7 +25,7 @@ export class DependencyRepository {
   }
 
   async update(id: string, data: Partial<Dependency>): Promise<Dependency> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const filePath = this.getFilePath(projectId);
       const items = await this.readItems(filePath);
@@ -50,7 +41,7 @@ export class DependencyRepository {
   }
 
   async delete(id: string): Promise<void> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const filePath = this.getFilePath(projectId);
       const items = await this.readItems(filePath);
@@ -63,7 +54,7 @@ export class DependencyRepository {
   }
 
   async findById(id: string): Promise<Dependency | null> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const filePath = this.getFilePath(projectId);
       const items = await this.readItems(filePath);
@@ -85,7 +76,7 @@ export class DependencyRepository {
   }
 
   async list(): Promise<Dependency[]> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     const allItems: Dependency[] = [];
     for (const projectId of projectIds) {
       const filePath = this.getFilePath(projectId);
@@ -93,14 +84,6 @@ export class DependencyRepository {
       allItems.push(...items);
     }
     return allItems;
-  }
-
-  private listProjectIds(): string[] {
-    if (!fs.existsSync(getDataRoot())) return [];
-    return fs.readdirSync(getDataRoot()).filter((name) => {
-      const fullPath = path.join(getDataRoot(), name);
-      return fs.statSync(fullPath).isDirectory();
-    });
   }
 
   private async readItems(filePath: string): Promise<Dependency[]> {

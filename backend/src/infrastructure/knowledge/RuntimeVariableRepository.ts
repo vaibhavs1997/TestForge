@@ -1,8 +1,7 @@
+import { workspaceDirectories, readJsonArray, writeJsonArray } from '../persistence/WorkspaceStore.js';
 // RuntimeVariableRepository - File-based repository implementation for Runtime Variables
-import * as fs from 'fs';
 import * as path from 'path';
 import { RuntimeVariable } from '../../domain/knowledge/RuntimeVariableEntity.js';
-import { readJsonArray, writeJsonArray } from '../persistence/JsonFileStore.js';
 
 function getDataRoot(): string {
   return path.join(process.cwd(), 'data', 'knowledge');
@@ -17,15 +16,7 @@ export class RuntimeVariableRepository {
     return path.join(this.getProjectDir(projectId), 'runtime-variables.json');
   }
 
-  private ensureProjectDir(projectId: string): void {
-    const dir = this.getProjectDir(projectId);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-  }
-
   async create(variable: RuntimeVariable): Promise<RuntimeVariable> {
-    this.ensureProjectDir(variable.projectId);
     const filePath = this.getFilePath(variable.projectId);
     const items = await this.readItems(filePath);
     items.push(variable);
@@ -34,7 +25,7 @@ export class RuntimeVariableRepository {
   }
 
   async update(id: string, data: Partial<RuntimeVariable>): Promise<RuntimeVariable> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const filePath = this.getFilePath(projectId);
       const items = await this.readItems(filePath);
@@ -50,7 +41,7 @@ export class RuntimeVariableRepository {
   }
 
   async delete(id: string): Promise<void> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const filePath = this.getFilePath(projectId);
       const items = await this.readItems(filePath);
@@ -63,7 +54,7 @@ export class RuntimeVariableRepository {
   }
 
   async findById(id: string): Promise<RuntimeVariable | null> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const filePath = this.getFilePath(projectId);
       const items = await this.readItems(filePath);
@@ -85,7 +76,7 @@ export class RuntimeVariableRepository {
   }
 
   async list(): Promise<RuntimeVariable[]> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     const allItems: RuntimeVariable[] = [];
     for (const projectId of projectIds) {
       const filePath = this.getFilePath(projectId);
@@ -93,14 +84,6 @@ export class RuntimeVariableRepository {
       allItems.push(...items);
     }
     return allItems;
-  }
-
-  private listProjectIds(): string[] {
-    if (!fs.existsSync(getDataRoot())) return [];
-    return fs.readdirSync(getDataRoot()).filter((name) => {
-      const fullPath = path.join(getDataRoot(), name);
-      return fs.statSync(fullPath).isDirectory();
-    });
   }
 
   private async readItems(filePath: string): Promise<RuntimeVariable[]> {

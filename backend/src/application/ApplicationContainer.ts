@@ -1,3 +1,4 @@
+import { QualityReviewSubscriber } from './ai/QualityReviewSubscriber.js';
 // ApplicationContainer - Central dependency container
 // Constructs all repositories, services, and shared use cases exactly once.
 // Route files consume from this container instead of constructing duplicates.
@@ -15,6 +16,7 @@ import { DataSourceMappingRepository } from '../infrastructure/test-data/DataSou
 import { FieldDataRuleRepository } from '../infrastructure/test-data/FieldDataRuleRepository.js';
 import { ManageFieldDataRules } from './test-data/ManageFieldDataRules.js';
 import { FieldDataAnalyzer } from './test-data/FieldDataAnalyzer.js';
+import { TestDataResolutionService } from './test-data/TestDataResolutionService.js';
 import { PopulationProfileRepository } from '../infrastructure/test-data/PopulationProfileRepository.js';
 import { KnowledgeFlowRepository } from '../infrastructure/knowledge/KnowledgeFlowRepository.js';
 import { BusinessRuleRepository } from '../infrastructure/knowledge/BusinessRuleRepository.js';
@@ -36,7 +38,6 @@ import { PipelineRepositoryImpl } from '../infrastructure/pipeline/PipelineRepos
 import { PromptRepository } from '../infrastructure/prompt/PromptRepository.js';
 import ProviderRepository from '../infrastructure/providers/ProviderRepository.js';
 import VersionRepository from '../infrastructure/versioning/VersionRepository.js';
-import AuditLogRepository from '../infrastructure/audit/AuditLogRepository.js';
 import PluginRepository from '../infrastructure/plugin/PluginRepository.js';
 import { FileAIProviderRepository } from '../infrastructure/ai-provider/AIProviderRepository.js';
 import { InMemoryNotificationRepository } from '../infrastructure/notification/NotificationRepository.js';
@@ -66,8 +67,9 @@ import { AuditLogService } from './audit/AuditLogService.js';
 import { ExecutePlan } from './execution/ExecutePlan.js';
 import { ExecuteSuite } from './suite/ExecuteSuite.js';
 import { SchedulerService } from './scheduler/SchedulerService.js';
-import { JsonDurableJobRepository } from '../infrastructure/jobs/JsonDurableJobRepository.js';
-import { JsonDistributedLeaseRepository } from '../infrastructure/jobs/JsonDistributedLeaseRepository.js';
+import { JobStorage } from '../infrastructure/jobs/JobStorage.js';
+import { ProjectTeamService } from './project/ProjectTeamService.js';
+import { workerConcurrency } from '../application/jobs/ExecutionRole.js';
 import { DurableJobWorker } from './jobs/DurableJobWorker.js';
 import { OrchestratePipeline } from './pipeline/OrchestratePipeline.js';
 import { RunAIPipeline } from './pipeline/RunAIPipeline.js';
@@ -77,8 +79,10 @@ import { EnvironmentModule } from './environment/EnvironmentModule.js';
 import { ActivityStreamHub } from './realtime/ActivityStreamHub.js';
 import { AuthService } from './auth/AuthService.js';
 import { createAuditLogRepository } from '../infrastructure/persistence/createAuditLogRepository.js';
+import { WorkspaceStore } from '../infrastructure/persistence/WorkspaceStore.js';
 import { createProjectRepository } from '../infrastructure/persistence/createProjectRepository.js';
-import type { PersistenceDriver } from '../config.js';
+import { persistenceDriverFor, projectDatabaseConfig } from '../config.js';
+import { PostgresConnection } from '../infrastructure/database/PostgresConnection.js';
 
 // ─── Cross-cutting subscribers (Sprint 3 integration) ───
 import { CacheInvalidationService } from '../domain/events/CacheInvalidationService.js';
@@ -90,6 +94,7 @@ import { PipelineRefreshSubscriber } from './pipeline/PipelineRefreshSubscriber.
 import { GenerateRequirementsWithAI } from './requirements/GenerateRequirementsWithAI.js';
 import { GenerateTestStrategyWithAI } from './requirements/GenerateTestStrategyWithAI.js';
 import { GenerateTestDesignWithAI } from './requirements/GenerateTestDesignWithAI.js';
+import { GenerationProvenanceService } from './requirements/GenerationProvenanceService.js';
 import { GenerateAssertionsWithAI } from './assertion/GenerateAssertionsWithAI.js';
 import { GenerateExecutionPlanWithAI } from './requirements/GenerateExecutionPlanWithAI.js';
 import { GenerateTestSuiteWithAI } from './suite/GenerateTestSuiteWithAI.js';
@@ -119,62 +124,72 @@ import { TestCaseVersionService } from './requirements/TestCaseVersionService.js
  */
 export class ApplicationContainer {
   readonly testCaseVersionService = new TestCaseVersionService();
-  private readonly persistenceDriver: PersistenceDriver = (() => {
-    const raw = (process.env.PERSISTENCE_DRIVER || 'json').toLowerCase();
-    if (raw === 'memory' || raw === 'sqlite') return raw;
-    return 'json';
-  })();
+  private readonly persistenceDriver = persistenceDriverFor(process.env);
+  readonly projectDatabase = this.persistenceDriver === 'postgres'
+    ? new PostgresConnection(projectDatabaseConfig(process.env)) : undefined;
 
   private readonly dbPath = process.env.DB_PATH || './data/testforge.db';
 
-  readonly projectRepository = createProjectRepository(this.persistenceDriver, this.dbPath);
+  readonly workspaceStore = new WorkspaceStore(this.projectDatabase);
+  readonly projectRepository = createProjectRepository(this.persistenceDriver, this.dbPath, this.projectDatabase);
 
   // ─── EventBus ──────────────────────────────────────────
   readonly eventBus = new EventBus();
   readonly eventPublisher = new EventPublisher(this.eventBus);
 
   // ─── Repositories ──────────────────────────────────────
-  readonly apiServiceRepository = new ApiServiceRepository();
-  readonly apiOperationRepository = new ApiOperationRepository();
-  readonly environmentRepository = new EnvironmentRepository();
-  readonly datasetRepository = new DatasetRepository();
-  readonly columnRepository = new ColumnRepository();
-  readonly relationshipRepository = new RelationshipRepository();
-  readonly datasetRowRepository = new DatasetRowRepository();
-  readonly dataSourceMappingRepository = new DataSourceMappingRepository();
-  readonly fieldDataRuleRepository = new FieldDataRuleRepository();
+  readonly apiServiceRepository = this.workspaceStore.bind(new ApiServiceRepository());
+  readonly apiOperationRepository = this.workspaceStore.bind(new ApiOperationRepository());
+  readonly environmentRepository = this.workspaceStore.bind(new EnvironmentRepository());
+  readonly datasetRepository = this.workspaceStore.bind(new DatasetRepository());
+  readonly columnRepository = this.workspaceStore.bind(new ColumnRepository());
+  readonly relationshipRepository = this.workspaceStore.entities('relationships', () => new RelationshipRepository());
+  readonly datasetRowRepository = this.workspaceStore.bind(new DatasetRowRepository());
+  readonly dataSourceMappingRepository = this.workspaceStore.bind(new DataSourceMappingRepository());
+  readonly fieldDataRuleRepository = this.workspaceStore.bind(new FieldDataRuleRepository());
   readonly manageFieldDataRules = new ManageFieldDataRules(this.fieldDataRuleRepository);
   readonly fieldDataAnalyzer = new FieldDataAnalyzer();
-  readonly populationProfileRepository = new PopulationProfileRepository();
-  readonly knowledgeFlowRepository = new KnowledgeFlowRepository();
-  readonly businessRuleRepository = new BusinessRuleRepository();
-  readonly runtimeVariableRepository = new RuntimeVariableRepository();
-  readonly dependencyRepository = new DependencyRepository();
-  readonly documentationRepository = new DocumentationRepository();
-  readonly analysisRepository = new AnalysisRepository();
-  readonly testStrategyRepository = new TestStrategyRepository(this.eventPublisher);
-  readonly testDesignRepository = new TestDesignRepository(this.eventPublisher);
-  readonly executionPlanRepository = new ExecutionPlanRepository(this.eventPublisher);
-  readonly reportRepository = new ReportRepository();
-  readonly assertionRepository = new AssertionRepository(this.eventPublisher);
-  readonly testSuiteRepository = new TestSuiteRepository();
-  readonly executionProfileRepository = new ExecutionProfileRepository();
-  readonly executionRunRepository = new ExecutionRunRepository();
-  readonly scheduleRepository = new ScheduleRepository();
-  readonly durableJobRepository = new JsonDurableJobRepository();
-  readonly schedulerLeaseRepository = new JsonDistributedLeaseRepository();
+  readonly populationProfileRepository = this.workspaceStore.bind(new PopulationProfileRepository());
+  readonly knowledgeFlowRepository = this.workspaceStore.bind(new KnowledgeFlowRepository());
+  readonly businessRuleRepository = this.workspaceStore.bind(new BusinessRuleRepository());
+  readonly runtimeVariableRepository = this.workspaceStore.bind(new RuntimeVariableRepository());
+  readonly dependencyRepository = this.workspaceStore.bind(new DependencyRepository());
+  readonly documentationRepository = this.workspaceStore.bind(new DocumentationRepository());
+  readonly analysisRepository = this.workspaceStore.bind(new AnalysisRepository());
+  readonly testStrategyRepository = this.workspaceStore.bind(new TestStrategyRepository(this.eventPublisher));
+  readonly testDesignRepository = this.workspaceStore.bind(new TestDesignRepository(this.eventPublisher));
+  readonly executionPlanRepository = this.workspaceStore.bind(new ExecutionPlanRepository(this.eventPublisher));
+  readonly reportRepository = this.workspaceStore.bind(new ReportRepository());
+  readonly assertionRepository = this.workspaceStore.bind(new AssertionRepository(this.eventPublisher));
+  readonly testSuiteRepository = this.workspaceStore.bind(new TestSuiteRepository());
+  readonly executionProfileRepository = this.workspaceStore.bind(new ExecutionProfileRepository());
+  readonly executionRunRepository = this.workspaceStore.bind(new ExecutionRunRepository());
+  readonly scheduleRepository = this.workspaceStore.bind(new ScheduleRepository());
+  readonly jobStorage = new JobStorage(this.projectDatabase);
+  readonly durableJobRepository = this.jobStorage.jobs;
+  readonly schedulerLeaseRepository = this.jobStorage.leases;
   readonly secretStore = new LocalSecretStore();
-  readonly pipelineRepository = new PipelineRepositoryImpl();
-  readonly promptRepository = new PromptRepository();
-  readonly providerRepository = new ProviderRepository();
-  readonly versionRepository = new VersionRepository();
-  readonly auditLogRepository = createAuditLogRepository(this.persistenceDriver);
-  readonly pluginRepository = new PluginRepository();
-  readonly aiProviderRepository = new FileAIProviderRepository();
-  readonly notificationRepository = new InMemoryNotificationRepository();
-  readonly inMemoryVersionRepository = new InMemoryVersionRepository();
+  readonly testDataResolutionService = new TestDataResolutionService(
+    this.dataSourceMappingRepository,
+    this.datasetRowRepository,
+    this.datasetRepository,
+    this.columnRepository,
+    this.runtimeVariableRepository,
+    this.environmentRepository,
+    this.fieldDataRuleRepository,
+    this.secretStore,
+  );
+  readonly pipelineRepository = this.workspaceStore.bind(new PipelineRepositoryImpl());
+  readonly promptRepository = this.workspaceStore.entities('prompts', () => new PromptRepository());
+  readonly providerRepository = this.workspaceStore.bind(new ProviderRepository());
+  readonly versionRepository = this.workspaceStore.entities('versions', () => new VersionRepository());
+  readonly auditLogRepository = createAuditLogRepository(this.persistenceDriver, this.projectDatabase);
+  readonly pluginRepository = this.workspaceStore.entities('plugins', () => new PluginRepository());
+  readonly aiProviderRepository = this.workspaceStore.bind(new FileAIProviderRepository(this.secretStore));
+  readonly notificationRepository = this.workspaceStore.entities('notifications', () => new InMemoryNotificationRepository());
+  readonly inMemoryVersionRepository = this.workspaceStore.entities('versions', () => new InMemoryVersionRepository());
   readonly inMemoryAuditLogRepository = new InMemoryAuditLogRepository();
-  readonly inMemoryPluginRepository = new InMemoryPluginRepository();
+  readonly inMemoryPluginRepository = this.workspaceStore.entities('plugins', () => new InMemoryPluginRepository());
 
   // ─── VersionService ────────────────────────────────────
   readonly versionService = new VersionService(this.inMemoryVersionRepository);
@@ -182,9 +197,9 @@ export class ApplicationContainer {
   // ─── RequirementRepository (wired with central EventPublisher) ──
   // Versioning + audit + cache invalidation are handled by cross-cutting
   // subscribers listening on the EventBus (Sprint 3 integration).
-  readonly requirementRepository = new RequirementRepository(
+  readonly requirementRepository = this.workspaceStore.bind(new RequirementRepository(
     this.eventPublisher
-  );
+  ));
 
   // ─── AI Provider framework ─────────────────────────────
   readonly aiProviderRegistry = new AIProviderRegistry();
@@ -243,6 +258,12 @@ export class ApplicationContainer {
     this.projectContextService,
     this.versionService
   );
+  readonly generationProvenanceService = new GenerationProvenanceService(
+    this.apiOperationRepository,
+    this.fieldDataRuleRepository,
+    this.testDesignRepository,
+    this.testCaseVersionService,
+  );
 
   // ─── AI generation use cases ───────────────────────────
   readonly generateRequirementsWithAI = new GenerateRequirementsWithAI(
@@ -270,7 +291,8 @@ export class ApplicationContainer {
     this.promptBuilderService,
     this.manageAIProviders,
     this.versionService,
-    this.eventPublisher
+    this.eventPublisher,
+    this.generationProvenanceService
   );
   readonly generateAssertionsWithAI = new GenerateAssertionsWithAI(
     this.assertionRepository,
@@ -362,7 +384,7 @@ export class ApplicationContainer {
     this.schedulerLeaseRepository,
     this.eventPublisher
   );
-  readonly durableJobWorker = new DurableJobWorker(this.durableJobRepository, this.executeSuite);
+  readonly durableJobWorker = new DurableJobWorker(this.durableJobRepository, this.executeSuite, workerConcurrency(process.env));
 
   // ─── Pipeline orchestrators ────────────────────────────
   readonly orchestratePipeline = new OrchestratePipeline(
@@ -376,7 +398,8 @@ export class ApplicationContainer {
     this.apiOperationRepository,
     this.testStrategyRepository,
     this.testDesignRepository,
-    this.executionPlanRepository
+    this.executionPlanRepository,
+    this.generationProvenanceService
   );
   readonly runAIPipeline = new RunAIPipeline(
     this.requirementRepository,
@@ -397,17 +420,30 @@ export class ApplicationContainer {
   readonly versionEventListener = new VersionEventListener(this.eventBus, this.versionService);
   readonly recommendationRefreshSubscriber = new RecommendationRefreshSubscriber(this.eventBus, this.recommendationEngine);
   readonly pipelineRefreshSubscriber = new PipelineRefreshSubscriber(this.eventBus);
+  readonly qualityReviewSubscriber = new QualityReviewSubscriber(this.eventBus, this.workspaceStore, this.executionPlanRepository);
 
   // ─── HTTP modules (Phase 4 composition) ─────────────────
   readonly apiModule = new ApiModule({
     apiServiceRepository: this.apiServiceRepository,
     apiOperationRepository: this.apiOperationRepository,
     eventPublisher: this.eventPublisher,
+    fieldDataRuleRepository: this.fieldDataRuleRepository,
+    testDataResolutionService: this.testDataResolutionService,
+    impactRepositories: [
+      { findByProject: (projectId: string) => this.requirementRepository.findByProject(projectId), impactKind: 'requirementMappings' },
+      { findByProject: (projectId: string) => this.testDesignRepository.findByProject(projectId), impactKind: 'testCases' },
+      { findByProject: (projectId: string) => this.executionPlanRepository.findByProject(projectId), impactKind: 'testCaseVersions' },
+      { findByProject: (projectId: string) => this.testSuiteRepository.findByProject(projectId), impactKind: 'suites' },
+      { findByProject: (projectId: string) => this.scheduleRepository.findByProject(projectId), impactKind: 'schedules' },
+      { findByProject: (projectId: string) => this.runtimeVariableRepository.findByProject(projectId), impactKind: 'runtimeLinks' },
+    ],
   });
+  readonly projectTeams = new ProjectTeamService(this.workspaceStore);
   readonly projectModule = new ProjectModule(this.projectRepository, this.auditLogService);
   readonly environmentModule = new EnvironmentModule({
     environmentRepository: this.environmentRepository,
     eventPublisher: this.eventPublisher,
+    secretStore: this.secretStore,
   });
   readonly activityStreamHub = new ActivityStreamHub(this.eventBus);
   readonly authService = new AuthService();

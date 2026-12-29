@@ -1,14 +1,17 @@
+import { useClientPagination } from '../../../hooks/useClientPagination';
+import { ClientPageControls } from '../../../components/tables/ClientPageControls';
 // Requirements page — capture acceptance criteria, generate test cases, curate inclusion
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { projectModulePath } from '../../../routes/paths';
-import { Plus, Eye, EyeOff, CheckCircle, XCircle, Archive, Sparkles, RefreshCw, CheckCircle2, AlertTriangle, ChevronDown, ChevronRight, Edit2, Trash2, ToggleLeft, ToggleRight, Copy, FlaskConical, ArrowUp, ArrowDown, GitBranch, Clock, Upload } from 'lucide-react';
+import { Plus, Eye, EyeOff, CheckCircle, XCircle, Archive, Sparkles, RefreshCw, AlertTriangle, ChevronDown, ChevronRight, Edit2, Trash2, ToggleLeft, ToggleRight, Copy, FlaskConical, ArrowUp, ArrowDown, GitBranch, Clock, Upload } from 'lucide-react';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../../../components/ui/Card';
 import { Badge } from '../../../components/ui/Badge';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import { Toast } from '../../../components/shared/Toast';
 import { ConfirmDialog } from '../../../components/shared/ConfirmDialog';
+import { ProjectContextMissing } from '../../../components/shared/ProjectContextMissing';
 import { useRequirements } from '../hooks';
 import { useRequirementArtifacts } from '../hooks/useRequirementArtifacts';
 import { useAnalysis } from '../../analysis/hooks';
@@ -18,7 +21,7 @@ import { requirementService } from '../services/requirementService';
 import { testDesignService } from '../services/testDesignService';
 import type { Requirement, ApprovalStatus, ValidationCategory, TestStrategy, StrategyCategorySection, StrategyItem, TestDesign, Assertion, RuntimeBinding, ExecutionPlan, CleanupStep, RequirementMappingContext } from '../types';
 import type { Assertion as ReusableAssertion } from '../../assertion/types';
-import { useQueryClient, useQuery, useQueries } from '@tanstack/react-query';
+import { useQueryClient, useQuery } from '@tanstack/react-query';
 import { queryKeys } from '../../../constants';
 import { RequirementCaptureCard } from '../components/RequirementCaptureCard';
 import { GeneratedTestCasesPanel } from '../components/GeneratedTestCasesPanel';
@@ -38,6 +41,10 @@ import {
 export interface RequirementsPageProps {
   section?: 'requirements' | 'approved' | 'archived';
 }
+
+const formatApprovalTimestamp = (value?: number) => value
+  ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
+  : 'Approval time unavailable';
 
 const getStatusBadgeVariant = (status: string) => {
   switch (status) {
@@ -69,63 +76,9 @@ const getConfidenceColor = (confidence: number) => {
 const suiteConfidenceLabel = (source: Requirement['source']) =>
   source === 'ProjectAnalysis' ? 'Analysis confidence' : 'API mapping';
 
-const RoundedSelect: React.FC<{
-  value: string;
-  options: Array<{ value: string; label: string }>;
-  onChange: (value: string) => void;
-  'aria-label': string;
-}> = ({ value, options, onChange, 'aria-label': ariaLabel }) => {
-  const [open, setOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const selected = options.find((option) => option.value === value) ?? options[0];
-
-  useEffect(() => {
-    if (!open) return;
-    const handleOutsideClick = (event: MouseEvent) => {
-      if (!containerRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener('mousedown', handleOutsideClick);
-    return () => document.removeEventListener('mousedown', handleOutsideClick);
-  }, [open]);
-
-  return (
-    <div ref={containerRef} className='relative w-full sm:w-44'>
-      <button
-        type='button'
-        aria-label={ariaLabel}
-        aria-expanded={open}
-        onClick={() => setOpen((current) => !current)}
-        className='flex h-10 w-full items-center justify-between rounded-xl border border-border bg-background px-3 text-left text-sm text-text outline-none transition-colors focus:border-primary'
-      >
-        <span className='truncate'>{selected?.label}</span>
-        <ChevronDown className={`ml-2 h-4 w-4 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
-      </button>
-      {open && (
-        <div className='absolute left-0 top-full z-30 mt-1 w-full overflow-hidden rounded-xl border border-border bg-surface p-1 shadow-xl' role='listbox' aria-label={ariaLabel}>
-          {options.map((option) => (
-            <button
-              key={option.value}
-              type='button'
-              role='option'
-              aria-selected={option.value === value}
-              onClick={() => {
-                onChange(option.value);
-                setOpen(false);
-              }}
-              className={`block w-full rounded-lg px-3 py-2 text-left text-sm transition-colors ${option.value === value ? 'bg-primary/15 text-primary' : 'text-text hover:bg-background/60'}`}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-};
-
 const resolveSuiteConfidence = (
   requirement: Requirement,
-  mapping?: RequirementMappingContext,
+  mapping?: Pick<RequirementMappingContext, 'requirementId' | 'lowConfidence' | 'mappingConfidencePercent'>,
 ): { label: string; percent: number | null; low: boolean } => {
   if (requirement.source === 'ProjectAnalysis' && !mapping) {
     return {
@@ -171,35 +124,27 @@ const getExecutionStatusBadgeVariant = (status: string) => {
 
 export const RequirementsPage: React.FC<RequirementsPageProps> = ({ section = 'requirements' }) => {
   const { projectId: routeProjectId } = useParams<{ projectId: string }>();
-  const projectId = routeProjectId || '1';
+  const projectId = routeProjectId;
+  if (!projectId) return <ProjectContextMissing />;
+  return <RequirementsPageContent projectId={projectId} section={section} />;
+};
+
+const RequirementsPageContent: React.FC<RequirementsPageProps & { projectId: string }> = ({ section = 'requirements', projectId }) => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
-  const { requirements, suggested, approved, archived, isLoading, isError, error, generateFromAnalysisAsync, updateAsync, removeAsync, planTestStrategyAsync, generateTestDesignsAsync, isGeneratingDesigns, planExecutionAsync, createAsync, isCreating } = useRequirements(projectId);
+  const { requirements, activeRequirements, suggested, approved, archived, isLoading, isError, error, generateFromAnalysisAsync, updateAsync, removeAsync, planTestStrategyAsync, generateTestDesignsAsync, isGeneratingDesigns, planExecutionAsync, createAsync, isCreating } = useRequirements(projectId);
 
-  const listedSuiteRequirements = useMemo(
-    () => [...suggested, ...approved, ...archived],
-    [suggested, approved, archived],
-  );
-
-  const suiteMappingQueries = useQueries({
-    queries: listedSuiteRequirements.map((req) => ({
-      queryKey: queryKeys.requirementMappingContext(projectId, req.id),
-      queryFn: () => requirementService.getMappingContext(projectId, req.id),
-      staleTime: 60_000,
-      retry: false,
-      enabled: Boolean(projectId),
-    })),
+  const { data: mappingContexts } = useQuery({
+    queryKey: [...queryKeys.requirements(projectId), 'mapping-contexts'],
+    queryFn: () => requirementService.getProjectMappingContexts(projectId),
+    staleTime: 60_000,
+    enabled: Boolean(projectId),
   });
-
-  const mappingByRequirementId = useMemo(() => {
-    const map = new Map<string, RequirementMappingContext>();
-    listedSuiteRequirements.forEach((req, index) => {
-      const data = suiteMappingQueries[index]?.data;
-      if (data) map.set(req.id, data);
-    });
-    return map;
-  }, [listedSuiteRequirements, suiteMappingQueries]);
+  const mappingByRequirementId = useMemo(
+    () => new Map<string, NonNullable<typeof mappingContexts>[number]>((mappingContexts ?? []).map(context => [context.requirementId, context])),
+    [mappingContexts]
+  );
 
   const { analysisCards, runAnalysisAsync, isAnalyzing } = useAnalysis(projectId);
   const { assertions: reusableAssertions } = useAssertions(projectId);
@@ -207,8 +152,6 @@ export const RequirementsPage: React.FC<RequirementsPageProps> = ({ section = 'r
   const [toastOpen, setToastOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
   const [toastType, setToastType] = useState<'success' | 'error'>('success');
-  const [requirementSearch, setRequirementSearch] = useState('');
-  const [requirementSourceFilter, setRequirementSourceFilter] = useState<'all' | Requirement['source']>('all');
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteAllPendingOpen, setDeleteAllPendingOpen] = useState(false);
   const [isDeletingAllPending, setIsDeletingAllPending] = useState(false);
@@ -310,7 +253,6 @@ export const RequirementsPage: React.FC<RequirementsPageProps> = ({ section = 'r
     if (!projectId || isLoading) return;
     const ids = new Set<string>();
     if (activeRequirement?.id) ids.add(activeRequirement.id);
-    for (const r of suggested) ids.add(r.id);
     if (expandedSuiteId) ids.add(expandedSuiteId);
     for (const requirementId of ids) {
       void queryClient.prefetchQuery({
@@ -319,7 +261,7 @@ export const RequirementsPage: React.FC<RequirementsPageProps> = ({ section = 'r
         staleTime: 60_000,
       });
     }
-  }, [projectId, isLoading, activeRequirement?.id, suggested, expandedSuiteId, queryClient]);
+  }, [projectId, isLoading, activeRequirement?.id, expandedSuiteId, queryClient]);
   const [attachAssertionOpen, setAttachAssertionOpen] = useState(false);
   const [selectedDesignId, setSelectedDesignId] = useState<string | null>(null);
   const [selectedAssertionIds, setSelectedAssertionIds] = useState<Set<string>>(new Set());
@@ -665,6 +607,16 @@ export const RequirementsPage: React.FC<RequirementsPageProps> = ({ section = 'r
       setToastType('error');
       setToastOpen(true);
     }
+  };
+
+  const handleUpdateDesignRequestBody = async (design: TestDesign, body: unknown) => {
+    await artifacts.updateDesign({
+      designId: design.id,
+      // Only the body is patched. The backend merges this with the existing
+      // request overrides so mapping, headers, query values, and assertions
+      // are not changed by preview autosave.
+      requestOverrides: { body },
+    });
   };
 
   const togglePlanIncluded = async (plan: ExecutionPlan) => {
@@ -1202,32 +1154,12 @@ export const RequirementsPage: React.FC<RequirementsPageProps> = ({ section = 'r
   };
 
   const pendingReview = [...suggested].sort((a, b) => b.updatedAt - a.updatedAt);
-  const normalizedRequirementSearch = requirementSearch.trim().toLowerCase();
-  const matchesRequirementFilter = (requirement: Requirement) => {
-    if (requirementSourceFilter !== 'all' && requirement.source !== requirementSourceFilter) return false;
-    if (!normalizedRequirementSearch) return true;
-    return [
-      requirement.title,
-      requirement.description,
-      requirement.jiraIssueKey ?? '',
-      ...requirement.acceptanceCriteria.map((criterion) => criterion.text),
-    ].join(' ').toLowerCase().includes(normalizedRequirementSearch);
-  };
-
+  const pendingPage = useClientPagination(pendingReview);
+  const approvedPage = useClientPagination(approved);
+  const archivedPage = useClientPagination(archived);
   const cancelTestCaseGeneration = () => {
     generationAbortControllerRef.current?.abort();
   };
-  const visiblePendingReview = pendingReview.filter(matchesRequirementFilter);
-  const visibleApproved = approved.filter(matchesRequirementFilter);
-  const visibleArchived = archived.filter(matchesRequirementFilter);
-  const workflowStep = panelRequirement?.approvalStatus === 'Approved'
-    ? 4
-    : showSuiteInPanel && panelDesigns.length > 0
-      ? 3
-      : requirements.length > 0
-        ? 2
-        : 1;
-
   const handleDeleteAllPending = async () => {
     if (pendingReview.length === 0) return;
     const toDelete = [...pendingReview];
@@ -1296,6 +1228,9 @@ export const RequirementsPage: React.FC<RequirementsPageProps> = ({ section = 'r
               <span>Category: {requirement.category}</span>
               {requirement.jiraIssueKey ? <span>Issue: {requirement.jiraIssueKey}</span> : null}
               <span>{requirement.acceptanceCriteria.length} criteria</span>
+              {requirement.approvalStatus === 'Approved' && (
+                <span>Approved: {formatApprovalTimestamp(requirement.updatedAt)}</span>
+              )}
               <span className='inline-flex items-center gap-1'>
                 {suiteConfidence.label}:{' '}
                 <span className={getConfidenceColor(suiteConfidence.percent ?? 0)}>
@@ -1398,6 +1333,8 @@ export const RequirementsPage: React.FC<RequirementsPageProps> = ({ section = 'r
               getPriorityBadgeClassName={getPriorityBadgeVariant}
               operations={projectOperations}
               onChangeOperation={handleUpdateDesignOperation}
+              onChangeRequestBody={handleUpdateDesignRequestBody}
+              allowRequestBodyEdit={requirement.approvalStatus === 'Suggested' || requirement.approvalStatus === 'Approved'}
               isUpdatingMapping={artifacts.isUpdatingMapping}
               allowMappingEdit={requirement.approvalStatus !== 'Approved' && requirement.approvalStatus !== 'Archived'}
             />
@@ -1601,7 +1538,7 @@ export const RequirementsPage: React.FC<RequirementsPageProps> = ({ section = 'r
 
   if (isLoading) {
     return (
-      <div className='mx-auto max-w-7xl px-6 py-8'>
+      <div className='w-full px-4 py-8 sm:px-6 lg:px-8'>
         <h1 className='text-2xl font-bold text-text mb-6'>Requirements</h1>
         <div className='flex items-center justify-center py-16'>
           <p className='text-sm text-text-secondary'>Loading requirements...</p>
@@ -1612,7 +1549,7 @@ export const RequirementsPage: React.FC<RequirementsPageProps> = ({ section = 'r
 
   if (isError) {
     return (
-      <div className='mx-auto max-w-7xl px-6 py-8'>
+      <div className='w-full px-4 py-8 sm:px-6 lg:px-8'>
         <h1 className='text-2xl font-bold text-text mb-6'>Requirements</h1>
         <div className='flex items-center justify-center py-16'>
           <p className='text-sm text-error'>Error loading requirements: {error?.message || 'Unknown error'}</p>
@@ -1622,31 +1559,15 @@ export const RequirementsPage: React.FC<RequirementsPageProps> = ({ section = 'r
   }
 
   return (
-    <div className='mx-auto max-w-7xl px-6 py-8'>
+    <div className='w-full px-4 py-8 sm:px-6 lg:px-8'>
       {section === 'requirements' && (
         <>
-      <div className='mb-6 grid gap-2 rounded-2xl border border-border bg-surface p-3 sm:grid-cols-4' aria-label='Requirements workflow'>
-        {[
-          { number: 1, label: 'Add requirement' },
-          { number: 2, label: 'Review criteria' },
-          { number: 3, label: 'Generate cases' },
-          { number: 4, label: 'Approve suite' },
-        ].map((step) => (
-          <div key={step.number} className={`flex items-center gap-2 rounded-xl px-3 py-2 text-sm ${workflowStep === step.number ? 'bg-primary/10 text-primary' : workflowStep > step.number ? 'text-success' : 'text-text-secondary'}`}>
-            <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${workflowStep >= step.number ? 'bg-primary/10' : 'border border-border'}`}>
-              {workflowStep > step.number ? <CheckCircle2 className='h-4 w-4' aria-hidden /> : step.number}
-            </span>
-            <span className='font-medium'>{step.label}</span>
-          </div>
-        ))}
-      </div>
-
       <div className='mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4'>
         {[
-          { label: 'Requirements', value: requirements.length, detail: 'All captured items' },
+          { label: 'Requirements', value: activeRequirements.length, detail: 'Active items' },
           { label: 'Pending review', value: pendingReview.length, detail: 'Suites awaiting approval' },
           { label: 'Approved', value: approved.length, detail: 'Ready for execution' },
-          { label: 'From Jira', value: requirements.filter((req) => req.source === 'Jira').length, detail: jiraConfigured ? 'Jira connected' : 'Jira not configured' },
+          { label: 'From Jira', value: activeRequirements.filter((req) => req.source === 'Jira').length, detail: jiraConfigured ? 'Jira connected' : 'Jira not configured' },
         ].map((metric) => (
           <Card key={metric.label} className='border-border'>
             <CardContent className='p-4'>
@@ -1661,7 +1582,8 @@ export const RequirementsPage: React.FC<RequirementsPageProps> = ({ section = 'r
       </div>
 
       <RequirementCaptureCard
-        key={captureFormKey}
+        key={`${projectId}-${captureFormKey}`}
+        draftStorageKey={projectId}
         onGenerateTestCases={handleCaptureFromCriteria}
         onImportFromJira={() => setJiraImportOpen(true)}
         jiraConfigured={jiraConfigured}
@@ -1693,28 +1615,6 @@ export const RequirementsPage: React.FC<RequirementsPageProps> = ({ section = 'r
         </>
       )}
 
-      <div className='mb-6 flex flex-col gap-3 rounded-2xl border border-border bg-surface p-3 sm:flex-row sm:items-center'>
-        <input
-          type='search'
-          value={requirementSearch}
-          onChange={(event) => setRequirementSearch(event.target.value)}
-          placeholder='Search requirements, Jira keys, or acceptance criteria'
-          aria-label='Search requirements'
-          className='h-10 min-w-0 flex-1 rounded-lg border border-border bg-background px-3 text-sm text-text outline-none focus:border-primary'
-        />
-        <RoundedSelect
-          value={requirementSourceFilter}
-          onChange={(value) => setRequirementSourceFilter(value as typeof requirementSourceFilter)}
-          aria-label='Filter requirements by source'
-          options={[
-            { value: 'all', label: 'All sources' },
-            { value: 'Jira', label: 'Jira' },
-            { value: 'Manual', label: 'Manual' },
-            { value: 'ProjectAnalysis', label: 'Project analysis' },
-          ]}
-        />
-      </div>
-
       {section === 'requirements' && <div ref={suitePanelRef}>
         <GeneratedTestCasesPanel
           requirement={panelRequirement}
@@ -1743,7 +1643,7 @@ export const RequirementsPage: React.FC<RequirementsPageProps> = ({ section = 'r
       </div>}
 
       {section === 'requirements' && pendingReview.length > 0 && (
-        <div className='mb-8'>
+        <div className='mb-8 rounded-2xl border border-border bg-surface p-6'>
           <div className='mb-4 flex flex-wrap items-center justify-between gap-2'>
             <div className='flex items-center gap-2'>
               <h2 className='text-lg font-semibold text-text'>Pending review</h2>
@@ -1765,9 +1665,10 @@ export const RequirementsPage: React.FC<RequirementsPageProps> = ({ section = 'r
           <p className='mb-3 text-sm text-text-secondary'>
             Generated suites appear here for review. Approve them for execution or archive them when they are no longer needed. Use the eye icon on a card to show or hide test cases inside that card.
           </p>
-          {visiblePendingReview.length > 0 ? visiblePendingReview.map((req) => renderRequirementCard(req)) : (
-            <Card className='p-6 text-center'><p className='text-sm text-text-secondary'>No pending requirements match your filters.</p></Card>
+          {pendingReview.length > 0 ? pendingPage.items.map((req) => renderRequirementCard(req)) : (
+            <Card className='p-6 text-center'><p className='text-sm text-text-secondary'>No pending requirements.</p></Card>
           )}
+          <ClientPageControls {...pendingPage} />
         </div>
       )}
 
@@ -1778,11 +1679,10 @@ export const RequirementsPage: React.FC<RequirementsPageProps> = ({ section = 'r
               No approved suites yet. Generate test cases, select which to keep, then click Approve test suite.
             </p>
           </Card>
-        ) : visibleApproved.length === 0 ? (
-          <Card className='p-6 text-center'><p className='text-sm text-text-secondary'>No approved requirements match your filters.</p></Card>
         ) : (
-          visibleApproved.map((req) => renderRequirementCard(req))
+          approvedPage.items.map((req) => renderRequirementCard(req))
         )}
+        <ClientPageControls {...approvedPage} />
       </div>}
 
       {section === 'archived' && <div className='mb-8'>
@@ -1790,17 +1690,16 @@ export const RequirementsPage: React.FC<RequirementsPageProps> = ({ section = 'r
           <Card className='p-6 text-center'>
             <p className='text-sm text-text-secondary'>No archived requirements.</p>
           </Card>
-        ) : visibleArchived.length === 0 ? (
-          <Card className='p-6 text-center'><p className='text-sm text-text-secondary'>No archived requirements match your filters.</p></Card>
         ) : (
-          visibleArchived.map((req) => renderRequirementCard(req))
+          archivedPage.items.map((req) => renderRequirementCard(req))
         )}
+        <ClientPageControls {...archivedPage} />
       </div>}
 
       {/* Assertion Picker Modal */}
       {attachAssertionOpen && selectedDesignId && (
-        <div className='fixed inset-0 z-50 flex items-center justify-center bg-black/50'>
-          <Card className='w-full max-w-2xl'>
+         <div className='app-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/50'>
+           <Card className='app-modal-panel w-full max-w-2xl'>
             <CardHeader>
               <CardTitle>Attach Assertions</CardTitle>
               <CardDescription>Select assertions from the library to attach to this test design.</CardDescription>
@@ -1937,8 +1836,8 @@ export const RequirementsPage: React.FC<RequirementsPageProps> = ({ section = 'r
 
       {/* AI Generation Modal */}
       {aiModalOpen && (
-        <div className='fixed inset-0 z-50 flex items-center justify-center bg-black/50'>
-          <div className='max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-lg bg-white p-6 dark:bg-gray-800'>
+        <div className='app-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/50'>
+          <div className='app-modal-panel max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-lg p-6'>
             <div className='mb-4 flex items-start justify-between'>
               <div>
                 <h3 className='text-lg font-semibold text-text'>Generate Requirements with AI</h3>
@@ -1966,9 +1865,8 @@ export const RequirementsPage: React.FC<RequirementsPageProps> = ({ section = 'r
                   </select>
                   {aiProviders.length === 0 && (
                     <p className='mt-2 text-xs text-yellow-600'>
-                      No AI provider found. Set <code className='text-xs'>OLLAMA_BASE_URL</code> in backend{' '}
-                      <code className='text-xs'>.env</code> and restart the server, or add one under Administration → AI
-                      Providers.
+                      No AI providers configured. Add one under Administration → AI Providers. You can add multiple
+                      providers and choose the default there.
                     </p>
                   )}
                 </div>
@@ -2088,8 +1986,8 @@ export const RequirementsPage: React.FC<RequirementsPageProps> = ({ section = 'r
 
       {/* AI Strategy Generation Modal */}
       {aiStrategyModalOpen && (
-        <div className='fixed inset-0 z-50 flex items-center justify-center bg-black/50'>
-          <div className='max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-lg bg-white p-6 dark:bg-gray-800'>
+        <div className='app-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/50'>
+          <div className='app-modal-panel max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-lg p-6'>
             <div className='mb-4 flex items-start justify-between'>
               <div>
                 <h3 className='text-lg font-semibold text-text'>Generate Test Strategy with AI</h3>
@@ -2117,9 +2015,8 @@ export const RequirementsPage: React.FC<RequirementsPageProps> = ({ section = 'r
                   </select>
                   {aiProviders.length === 0 && (
                     <p className='mt-2 text-xs text-yellow-600'>
-                      No AI provider found. Set <code className='text-xs'>OLLAMA_BASE_URL</code> in backend{' '}
-                      <code className='text-xs'>.env</code> and restart the server, or add one under Administration → AI
-                      Providers.
+                      No AI providers configured. Add one under Administration → AI Providers. You can add multiple
+                      providers and choose the default there.
                     </p>
                   )}
                 </div>
@@ -2223,8 +2120,8 @@ export const RequirementsPage: React.FC<RequirementsPageProps> = ({ section = 'r
 
       {/* AI Design Generation Modal */}
       {aiDesignModalOpen && (
-        <div className='fixed inset-0 z-50 flex items-center justify-center bg-black/50'>
-          <div className='max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-lg bg-white p-6 dark:bg-gray-800'>
+        <div className='app-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/50'>
+          <div className='app-modal-panel max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-lg p-6'>
             <div className='mb-4 flex items-start justify-between'>
               <div>
                 <h3 className='text-lg font-semibold text-text'>Generate Test Designs with AI</h3>
@@ -2252,9 +2149,8 @@ export const RequirementsPage: React.FC<RequirementsPageProps> = ({ section = 'r
                   </select>
                   {aiProviders.length === 0 && (
                     <p className='mt-2 text-xs text-yellow-600'>
-                      No AI provider found. Set <code className='text-xs'>OLLAMA_BASE_URL</code> in backend{' '}
-                      <code className='text-xs'>.env</code> and restart the server, or add one under Administration → AI
-                      Providers.
+                      No AI providers configured. Add one under Administration → AI Providers. You can add multiple
+                      providers and choose the default there.
                     </p>
                   )}
                 </div>
@@ -2371,8 +2267,8 @@ export const RequirementsPage: React.FC<RequirementsPageProps> = ({ section = 'r
 
       {/* AI Execution Plan Generation Modal */}
       {aiExecutionPlanModalOpen && (
-        <div className='fixed inset-0 z-50 flex items-center justify-center bg-black/50'>
-          <div className='max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-lg bg-white p-6 dark:bg-gray-800'>
+        <div className='app-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/50'>
+          <div className='app-modal-panel max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-lg p-6'>
             <div className='mb-4 flex items-start justify-between'>
               <div>
                 <h3 className='text-lg font-semibold text-text'>Generate Execution Plan with AI</h3>
@@ -2399,8 +2295,8 @@ export const RequirementsPage: React.FC<RequirementsPageProps> = ({ section = 'r
                   </select>
                   {aiProviders.length === 0 && (
                     <p className='mt-2 text-xs text-yellow-600'>
-                      No AI provider found. Set OLLAMA_BASE_URL in backend .env and restart, or add one under
-                      Administration → AI Providers.
+                      No AI providers configured. Add one under Administration → AI Providers. You can add multiple
+                      providers and choose the default there.
                     </p>
                   )}
                 </div>
@@ -2527,8 +2423,8 @@ export const RequirementsPage: React.FC<RequirementsPageProps> = ({ section = 'r
 
       {/* AI Assertion Generation Modal */}
       {aiAssertionModalOpen && (
-        <div className='fixed inset-0 z-50 flex items-center justify-center bg-black/50'>
-          <div className='max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-lg bg-white p-6 dark:bg-gray-800'>
+        <div className='app-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/50'>
+          <div className='app-modal-panel max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-lg p-6'>
             <div className='mb-4 flex items-start justify-between'>
               <div>
                 <h3 className='text-lg font-semibold text-text'>Generate Assertions with AI</h3>
@@ -2556,9 +2452,8 @@ export const RequirementsPage: React.FC<RequirementsPageProps> = ({ section = 'r
                   </select>
                   {aiProviders.length === 0 && (
                     <p className='mt-2 text-xs text-yellow-600'>
-                      No AI provider found. Set <code className='text-xs'>OLLAMA_BASE_URL</code> in backend{' '}
-                      <code className='text-xs'>.env</code> and restart the server, or add one under Administration → AI
-                      Providers.
+                      No AI providers configured. Add one under Administration → AI Providers. You can add multiple
+                      providers and choose the default there.
                     </p>
                   )}
                 </div>

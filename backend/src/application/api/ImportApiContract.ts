@@ -1,3 +1,4 @@
+import { analyzePlanImpact, type ImpactPlan } from './AnalyzePlanImpact.js';
 // ImportApiContract - Application Use Case for importing API specifications.
 //
 // Supported formats:
@@ -15,6 +16,7 @@ import { ApiOperationRepository } from '../../domain/api/ApiOperationRepository.
 import { EventPublisher } from '../EventPublisher.js';
 import { extractOpenApiSampleRequestBody, extractOpenApiRequiredRequestBodyFields, extractPostmanSampleRequestBody } from './openApiSampleBody.js';
 import { buildOpenApiServiceImportKey, resolveOpenApiOperationContract } from './openApiResolution.js';
+import type { FieldDataRuleRepository } from '../../domain/test-data/FieldDataRuleRepository.js';
 
 // ─── DTOs ────────────────────────────────────────────────
 
@@ -28,6 +30,39 @@ export interface ImportSummary {
   duplicatesSkipped: number;
   warnings: string[];
   detectedEnvironments: DetectedEnvironment[];
+  /** Contract-agnostic reconciliation output. `REMOVED` is never a delete. */
+  changes?: ContractChange[];
+  impacts?: ContractImpact;
+  impactAnalysis?: { executionPlanIds: string[]; requiresReview: boolean };
+  preview?: boolean;
+}
+
+export type ContractDiffStatus = 'ADDED' | 'UNCHANGED' | 'NON_MATERIAL_CHANGE' | 'MATERIAL_CHANGE' | 'BREAKING_CHANGE' | 'REMOVED';
+export interface ContractChange { operationId?: string; serviceId?: string; method: string; path: string; status: ContractDiffStatus; reasons: string[]; manual?: boolean; reviewRequired: boolean; }
+export interface ContractImpact { requirementMappings: number; testCases: number; testCaseVersions: number; suites: number; schedules: number; runtimeLinks: number; fieldDataRules: number; }
+
+type ImpactKind = keyof ContractImpact;
+type ProjectRecordRepository = { findByProject(projectId: string): Promise<any[]>; impactKind?: ImpactKind };
+
+function stable(value: unknown): string { return JSON.stringify(value ?? null); }
+function withoutSavedEditor(value: unknown): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const { requestEditor: _requestEditor, ...contractMetadata } = value as Record<string, unknown>;
+  return contractMetadata;
+}
+function operationDiff(existing: any, incoming: ParsedOperation): { status: ContractDiffStatus; reasons: string[] } {
+  if (!existing) return { status: 'ADDED', reasons: ['Operation was added by the contract.'] };
+  // The saved request-editor template is user configuration, not contract
+  // metadata. It must neither create a false contract change nor be replaced
+  // during a re-import.
+  const before = withoutSavedEditor(existing.sourceOperation) ?? {};
+  const after = incoming.sourceOperation ?? {};
+  if (stable(before) === stable(after) && existing.name === incoming.name && existing.description === incoming.description) return { status: 'UNCHANGED', reasons: ['No contract metadata changed.'] };
+  const requestBefore = (before as any).requestBody ?? (before as any).parameters;
+  const requestAfter = (after as any).requestBody ?? (after as any).parameters;
+  if (stable(requestBefore) !== stable(requestAfter) || stable(existing.requiredRequestBodyFields) !== stable(incoming.requiredRequestBodyFields)) return { status: 'BREAKING_CHANGE', reasons: ['Request schema or required input changed.'] };
+  if (stable((before as any).responses) !== stable((after as any).responses)) return { status: 'MATERIAL_CHANGE', reasons: ['Response schema changed.'] };
+  return { status: 'NON_MATERIAL_CHANGE', reasons: ['Only descriptive, authentication, or non-executable metadata changed.'] };
 }
 
 export interface DetectedEnvironment {
@@ -364,6 +399,14 @@ function extractFromPostman(spec: any, warnings: string[]): ParsedService[] {
           status: 'Active',
           sampleRequestBody: extractPostmanSampleRequestBody(req as Record<string, unknown>),
           requiredRequestBodyFields: null,
+          sourceOperation: {
+            // Preserve Postman's URL expression separately from the resolved
+            // executable URL so the client can require an environment before
+            // activating a {{variable}} request.
+            requestUrlTemplate: rawPath,
+            requestHeaders: extractPostmanRequestHeaders(req),
+            requestBody: extractPostmanRequestBody(req),
+          },
         });
       }
     }
@@ -394,6 +437,28 @@ function extractFromPostman(spec: any, warnings: string[]): ParsedService[] {
   }
 
   return services;
+}
+
+/** Preserve enabled Postman request headers exactly as supplied so imported
+ * requests execute the same way before and after a workspace refresh. */
+function extractPostmanRequestHeaders(request: Record<string, unknown>): Array<{ name: string; value: string }> {
+  if (!Array.isArray(request.header)) return [];
+  return request.header.flatMap((entry) => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return [];
+    const header = entry as Record<string, unknown>;
+    if (header.disabled === true) return [];
+    const name = String(header.key || '').trim();
+    if (!name) return [];
+    return [{ name, value: String(header.value || '') }];
+  });
+}
+
+/** Keep the Postman body mode and rows, not only a flattened sample payload.
+ * The API editor needs this to restore the correct Body tab after refresh. */
+function extractPostmanRequestBody(request: Record<string, unknown>): Record<string, unknown> | null {
+  const body = request.body;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
+  return JSON.parse(JSON.stringify(body)) as Record<string, unknown>;
 }
 
 function mapPostmanAuth(auth: any): string {
@@ -589,6 +654,12 @@ function resolvePostmanExecutableRequestUrl(url: any, baseUrl: string, variables
   if (typeof url === 'string') {
     const resolved = replacePostmanVariables(url, variables);
     if (/^https?:\/\//i.test(resolved)) return resolved;
+    // A collection can supply the service origin while a request still begins
+    // with an environment-only `{{base_url}}` variable. Joining both created
+    // URLs such as `https://host/{{base_url}}/users`; retain the discovered
+    // service origin and join just the request path instead.
+    const unresolvedBaseVariable = resolved.match(/^\{\{[^}]+\}\}(\/.*)?$/);
+    if (unresolvedBaseVariable) return joinExecutableUrl(baseUrl, unresolvedBaseVariable[1] || '/');
     return joinExecutableUrl(baseUrl, resolved);
   }
 
@@ -598,6 +669,8 @@ function resolvePostmanExecutableRequestUrl(url: any, baseUrl: string, variables
       if (/^https?:\/\//i.test(raw)) return raw;
       const absFromRaw = raw.match(/^(https?:\/\/[^/?#]+)/i);
       if (absFromRaw) return raw;
+      const unresolvedBaseVariable = raw.match(/^\{\{[^}]+\}\}(\/.*)?$/);
+      if (unresolvedBaseVariable) return joinExecutableUrl(baseUrl, unresolvedBaseVariable[1] || '/');
       return joinExecutableUrl(baseUrl, raw);
     }
 
@@ -874,6 +947,8 @@ export class ImportApiContract {
     private readonly apiServiceRepository: ApiServiceRepository,
     private readonly apiOperationRepository: ApiOperationRepository,
     private readonly eventPublisher?: EventPublisher,
+    private readonly fieldDataRuleRepository?: FieldDataRuleRepository,
+    private readonly impactRepositories: ProjectRecordRepository[] = [],
   ) {}
 
   async execute(params: {
@@ -881,6 +956,8 @@ export class ImportApiContract {
     fileName: string;
     content: string;
     preserveUnmatchedOperations?: boolean;
+    /** Preview performs the identical reconciliation without writes. */
+    preview?: boolean;
   }): Promise<ImportSummary> {
     const warnings: string[] = [];
     const content = stripBom(params.content);
@@ -949,11 +1026,16 @@ export class ImportApiContract {
     let operationsImported = 0;
     let operationsUpdated = 0;
     let operationsRemoved = 0;
+    const changes: ContractChange[] = [];
+    const impacts: ContractImpact = { requirementMappings: 0, testCases: 0, testCaseVersions: 0, suites: 0, schedules: 0, runtimeLinks: 0, fieldDataRules: 0 };
+    const impactedOperationIds = new Set<string>();
 
     const existingServices = await this.apiServiceRepository.findByProject(params.projectId);
-    const operationKey = (method: string, path: string) =>
-      `${method.toUpperCase()}:${path}`;
-
+    const reconciledServiceIds = new Set<string>();
+    const isPostmanOperation = (operation: Pick<ParsedOperation, 'sourceOperation'> | ApiOperationEntity): boolean => {
+      const source = operation.sourceOperation;
+      return Boolean(source && typeof source === 'object' && ('requestHeaders' in source || 'requestBody' in source));
+    };
     for (const svc of parsedServices) {
       let serviceEntity: ApiServiceEntity | null = null;
       const serviceBaseUrl = svc.baseUrl || fallbackBaseUrl || '';
@@ -981,7 +1063,7 @@ export class ImportApiContract {
         );
         serviceEntity.importKey = svc.importKey || null;
         serviceEntity.sourceContract = svc.sourceContract ?? null;
-        await this.apiServiceRepository.create(serviceEntity);
+        if (!params.preview) await this.apiServiceRepository.create(serviceEntity);
         existingServices.push(serviceEntity);
         servicesImported++;
       } else {
@@ -990,7 +1072,7 @@ export class ImportApiContract {
           warnings.push(`Service "${svc.name}" exists but could not be retrieved. Skipping its operations.`);
           continue;
         }
-        serviceEntity = await this.apiServiceRepository.update(serviceEntity.id, {
+        const servicePatch = {
           description: svc.description,
           version: svc.version,
           tags: svc.tags,
@@ -998,7 +1080,8 @@ export class ImportApiContract {
           ...(svc.folderPath !== undefined ? { folderPath: svc.folderPath } : {}),
           importKey: svc.importKey || null,
           sourceContract: svc.sourceContract ?? null,
-        });
+        };
+        if (!params.preview) serviceEntity = await this.apiServiceRepository.update(serviceEntity.id, servicePatch);
         servicesUpdated++;
       }
 
@@ -1006,16 +1089,23 @@ export class ImportApiContract {
         params.projectId,
         serviceEntity!.id,
       );
-      const importedKeys = new Set<string>();
+      reconciledServiceIds.add(serviceEntity!.id);
+      const matchedExistingOperationIds = new Set<string>();
 
-      for (const op of svc.operations) {
-        importedKeys.add(operationKey(op.method, op.path));
-        const match = existingOps.find(
-          (e) =>
-            e.method.toUpperCase() === op.method.toUpperCase() && e.path === op.path,
-        );
-        if (match) {
-          await this.apiOperationRepository.update(match.id, {
+        for (const op of svc.operations) {
+          const pathMatches = existingOps.filter((e) =>
+            e.method.toUpperCase() === op.method.toUpperCase() && e.path === op.path && !matchedExistingOperationIds.has(e.id),
+          );
+          const match = isPostmanOperation(op)
+            ? pathMatches.find((e) => e.name.trim().toLowerCase() === op.name.trim().toLowerCase()) ?? pathMatches[0]
+            : pathMatches[0];
+          if (match) {
+          matchedExistingOperationIds.add(match.id);
+          const diff = operationDiff(match, op);
+          const manual = !match.sourceOperation;
+          changes.push({ operationId: match.id, serviceId: serviceEntity!.id, method: op.method, path: op.path, status: diff.status, reasons: manual ? ['Manually maintained operation is preserved.', ...diff.reasons] : diff.reasons, manual, reviewRequired: diff.status === 'MATERIAL_CHANGE' || diff.status === 'BREAKING_CHANGE' });
+          if (diff.status !== 'UNCHANGED') impactedOperationIds.add(match.id);
+          const patch = {
             name: op.name,
             description: op.description,
             authenticationType: op.authenticationType,
@@ -1025,10 +1115,19 @@ export class ImportApiContract {
             requestUrl: op.requestUrl,
             tags: op.tags ?? [],
             contentTypes: op.contentTypes ?? [],
-            sourceOperation: op.sourceOperation ?? null,
-          });
+            sourceOperation: match.sourceOperation && typeof match.sourceOperation === 'object'
+              && 'requestEditor' in match.sourceOperation
+              ? { ...(op.sourceOperation ?? {}), requestEditor: (match.sourceOperation as Record<string, unknown>).requestEditor }
+              : op.sourceOperation ?? null,
+          };
+          // Imported operations can be refreshed. Manual operations are never overwritten by a re-import.
+          if (!params.preview && !manual) await this.apiOperationRepository.update(match.id, patch);
+          if (!params.preview && (diff.status === 'MATERIAL_CHANGE' || diff.status === 'BREAKING_CHANGE') && !manual) {
+            await this.apiOperationRepository.update(match.id, { status: 'Review Required' });
+          }
           operationsUpdated++;
         } else {
+          changes.push({ serviceId: serviceEntity!.id, method: op.method, path: op.path, status: 'ADDED', reasons: ['Operation was added by the contract.'], reviewRequired: false });
           const now = Date.now();
           const operation = new ApiOperationEntity(
             randomUUID(),
@@ -1049,16 +1148,58 @@ export class ImportApiContract {
           operation.tags = op.tags ?? [];
           operation.contentTypes = op.contentTypes ?? [];
           operation.sourceOperation = op.sourceOperation ?? null;
-          await this.apiOperationRepository.create(operation);
+          if (!params.preview) await this.apiOperationRepository.create(operation);
           operationsImported++;
         }
       }
 
-      if (!params.preserveUnmatchedOperations) {
-        for (const existingOp of existingOps) {
-          if (!importedKeys.has(operationKey(existingOp.method, existingOp.path))) {
-            await this.apiOperationRepository.delete(existingOp.id);
-            operationsRemoved++;
+      // Re-imports are intentionally non-destructive. Missing operations retain their IDs and
+      // historical mappings; they become review-required rather than being deleted.
+      for (const existingOp of existingOps) {
+        if (!matchedExistingOperationIds.has(existingOp.id)) {
+          const manual = !existingOp.sourceOperation;
+          changes.push({ operationId: existingOp.id, serviceId: serviceEntity!.id, method: existingOp.method, path: existingOp.path, status: 'REMOVED', reasons: [manual ? 'Manual operation is absent from the imported contract and is preserved.' : 'Operation is absent from the imported contract.'], manual, reviewRequired: true });
+          impactedOperationIds.add(existingOp.id);
+          operationsRemoved++;
+          if (!params.preview && !manual) await this.apiOperationRepository.update(existingOp.id, { status: 'Review Required' });
+        }
+      }
+    }
+
+    // A valid re-import may remove an entire OpenAPI tag/service (including an
+    // empty `paths` document). Reconcile those imported services too; otherwise
+    // the absence is invisible because there is no parsed service loop entry.
+    for (const existingService of existingServices) {
+      if (reconciledServiceIds.has(existingService.id) || !existingService.sourceContract) continue;
+      const existingOps = await this.apiOperationRepository.findByProjectAndService(params.projectId, existingService.id);
+      for (const existingOp of existingOps) {
+        const manual = !existingOp.sourceOperation;
+        changes.push({ operationId: existingOp.id, serviceId: existingService.id, method: existingOp.method, path: existingOp.path, status: 'REMOVED', reasons: [manual ? 'Manual operation is absent from the imported contract and is preserved.' : 'Operation is absent because its imported service no longer exists.'], manual, reviewRequired: true });
+        impactedOperationIds.add(existingOp.id);
+        operationsRemoved++;
+        if (!params.preview && !manual) await this.apiOperationRepository.update(existingOp.id, { status: 'Review Required' });
+      }
+    }
+
+    if (impactedOperationIds.size) {
+      const hasReference = (value: unknown, operationId: string) => stable(value).includes(operationId);
+      for (const repository of this.impactRepositories) {
+        const records = await repository.findByProject(params.projectId);
+        for (const record of records) for (const operationId of impactedOperationIds) if (hasReference(record, operationId)) {
+          const kind = repository.impactKind;
+          if (kind) impacts[kind]++;
+          else impacts.requirementMappings++;
+          break;
+        }
+      }
+      if (this.fieldDataRuleRepository) {
+        const rules = await this.fieldDataRuleRepository.findByProject(params.projectId);
+        for (const rule of rules) if (impactedOperationIds.has(rule.input.operationId)) {
+          impacts.fieldDataRules++;
+          const change = changes.find((item) => item.operationId === rule.input.operationId);
+          // TD-4.2: accepted rules survive non-material changes; only material/removal requires review.
+          if (!params.preview && change && ['MATERIAL_CHANGE', 'BREAKING_CHANGE', 'REMOVED'].includes(change.status)) {
+            await this.fieldDataRuleRepository.update(rule.id, { status: 'REVIEW_REQUIRED', reviewMetadata: { reason: `Contract ${change.status.toLowerCase()}` } });
           }
         }
       }
@@ -1067,6 +1208,13 @@ export class ImportApiContract {
     if (servicesImported === 0 && servicesUpdated === 0 && warnings.length === 0 && parsedServices.length === 0) {
       warnings.push('No services or operations were found in the uploaded file.');
     }
+
+    const materialIds = changes.filter(c => c.operationId && ['MATERIAL_CHANGE', 'BREAKING_CHANGE', 'REMOVED'].includes(c.status))
+      .map(c => c.operationId!);
+    const planRepository = this.impactRepositories.find(repository => repository.impactKind === 'testCaseVersions');
+    const affectedPlans = materialIds.length && planRepository
+      ? analyzePlanImpact(await planRepository.findByProject(params.projectId) as ImpactPlan[], materialIds) : [];
+    const impactAnalysis = { executionPlanIds: affectedPlans.map(plan => plan.id), requiresReview: materialIds.length > 0 };
 
     const summary = {
       servicesImported,
@@ -1077,6 +1225,10 @@ export class ImportApiContract {
       duplicatesSkipped: 0,
       warnings,
       detectedEnvironments,
+      changes,
+      impacts,
+      impactAnalysis,
+      preview: Boolean(params.preview),
     };
 
     const hadChanges =
@@ -1086,7 +1238,7 @@ export class ImportApiContract {
       || operationsUpdated > 0
       || operationsRemoved > 0;
 
-    if (this.eventPublisher && hadChanges) {
+    if (this.eventPublisher && hadChanges && !params.preview) {
       await this.eventPublisher.publish({
         type: 'IMPORTED',
         module: 'api',

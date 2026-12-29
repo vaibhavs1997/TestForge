@@ -1,8 +1,8 @@
+import { ExecutionHistoryRepository } from './ExecutionHistoryRepository.js';
+import { workspaceDirectories, readJsonArray, updateJsonArray } from '../persistence/WorkspaceStore.js';
 // ExecutionRunRepository - File-based repository implementation
-import * as fs from 'fs';
 import * as path from 'path';
 import { ExecutionRunEntity } from '../../domain/execution/ExecutionRunEntity.js';
-import { readJsonArray, updateJsonArray } from '../persistence/JsonFileStore.js';
 
 function cloneForStorage<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
@@ -21,23 +21,16 @@ export class ExecutionRunRepository {
     return path.join(this.getProjectDir(projectId), 'runs.json');
   }
 
-  private ensureProjectDir(projectId: string): void {
-    const dir = this.getProjectDir(projectId);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-  }
-
   async create(run: ExecutionRunEntity): Promise<ExecutionRunEntity> {
-    this.ensureProjectDir(run.projectId);
     const filePath = this.getRunsFilePath(run.projectId);
     const stored = cloneForStorage(run);
     await updateJsonArray<ExecutionRunEntity>(filePath, [], (items) => [...items, stored]);
+    await new ExecutionHistoryRepository().append(stored);
     return stored;
   }
 
   async update(id: string, data: Partial<ExecutionRunEntity>): Promise<ExecutionRunEntity> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const filePath = this.getRunsFilePath(projectId);
       let updated: ExecutionRunEntity | null = null;
@@ -49,6 +42,10 @@ export class ExecutionRunRepository {
         updated = {
           ...items[index],
           ...cloneForStorage(data),
+          // Approved input definitions are captured at creation and never replaced.
+          suiteSnapshot: items[index].suiteSnapshot,
+          testCaseReferences: items[index].testCaseReferences,
+          dependencyGraph: items[index].dependencyGraph,
           updatedAt: Date.now(),
         };
         const next = [...items];
@@ -56,6 +53,7 @@ export class ExecutionRunRepository {
         return next;
       });
       if (updated) {
+        await new ExecutionHistoryRepository().append(updated);
         return updated;
       }
     }
@@ -63,7 +61,7 @@ export class ExecutionRunRepository {
   }
 
   async delete(id: string): Promise<void> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const items = await this.readRuns(projectId);
       const next = items.filter((run) => run.id !== id);
@@ -83,7 +81,7 @@ export class ExecutionRunRepository {
   }
 
   async findById(id: string): Promise<ExecutionRunEntity | null> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const items = await this.readRuns(projectId);
       const run = items.find(r => r.id === id);
@@ -98,7 +96,7 @@ export class ExecutionRunRepository {
   }
 
   async findByRequirement(requirementId: string): Promise<ExecutionRunEntity[]> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     const results: ExecutionRunEntity[] = [];
     for (const projectId of projectIds) {
       const items = await this.readRuns(projectId);
@@ -109,21 +107,13 @@ export class ExecutionRunRepository {
   }
 
   async list(): Promise<ExecutionRunEntity[]> {
-    const projectIds = this.listProjectIds();
+    const projectIds = await workspaceDirectories(getDataRoot());
     const allItems: ExecutionRunEntity[] = [];
     for (const projectId of projectIds) {
       const items = await this.readRuns(projectId);
       allItems.push(...items);
     }
     return allItems;
-  }
-
-  private listProjectIds(): string[] {
-    if (!fs.existsSync(getDataRoot())) return [];
-    return fs.readdirSync(getDataRoot()).filter(name => {
-      const fullPath = path.join(getDataRoot(), name);
-      return fs.statSync(fullPath).isDirectory();
-    });
   }
 
   private async readRuns(projectId: string): Promise<ExecutionRunEntity[]> {

@@ -8,7 +8,11 @@ import { join, resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { createServer } from 'node:net';
 import assert from 'node:assert/strict';
-import { WorkspaceStore, readJsonArray } from '../backend/dist/infrastructure/persistence/WorkspaceStore.js';
+import { WorkspaceStore, readJsonArray, writeJsonArray } from '../backend/dist/infrastructure/persistence/WorkspaceStore.js';
+import { TestCaseVersionService } from '../backend/dist/application/requirements/TestCaseVersionService.js';
+import { TestCaseHistoryService } from '../backend/dist/application/requirements/TestCaseHistoryService.js';
+import { TestCaseHistoryRepository } from '../backend/dist/infrastructure/test-case-history/TestCaseHistoryRepository.js';
+import { migrateTestHistory } from '../backend/dist/infrastructure/test-case-history/TestCaseHistoryMigration.js';
 import { InMemoryPluginRepository } from '../backend/dist/infrastructure/plugin/PluginRepository.js';
 import { PromptRepository } from '../backend/dist/infrastructure/prompt/PromptRepository.js';
 import { InMemoryNotificationRepository } from '../backend/dist/infrastructure/notification/NotificationRepository.js';
@@ -132,6 +136,36 @@ try {
   await store.initialize();
   assert.deepEqual(await store.run(() => readJsonArray(file)), [dataset]);
   assert.equal((await store.run(() => readJsonArray(columns)))[0].datasetId, dataset.id);
+  // Offline history migration validates ownership, rolls back dry runs and preserves revisions.
+  const historySource = 'data/runtime/test-case-versions.json';
+  mkdirSync('data/runtime', { recursive: true });
+  const legacy = new TestCaseVersionService(null);
+  const content = { requirementId: 'history-req', operationId: 'op', scenarioIntent: 'History',
+    payload: {}, assertions: [], mapping: {} };
+  const firstVersion = legacy.recordDesign(project.id, 'history-design', content);
+  const snapshot = legacy.exportProject(project.id);
+  writeFileSync(historySource, JSON.stringify({ cases: snapshot.cases, versions: snapshot.versions, suiteMembership: [] }));
+  await assert.rejects(migrateTestHistory(db, true), /missing or foreign requirements/);
+  assert.equal((await db.query("SELECT to_regclass('testforge.test_history_migration') AS name")).rows[0].name, null);
+  await store.run(() => writeJsonArray(join(process.cwd(), 'data', 'requirements', project.id, 'requirements.json'),
+    [{ id: 'history-req', projectId: project.id, title: 'History requirement' }]));
+  assert.equal((await migrateTestHistory(db, false)).status, 'validated and rolled back');
+  assert.equal((await db.query("SELECT to_regclass('testforge.test_history_migration') AS name")).rows[0].name, null);
+  assert.equal((await migrateTestHistory(db, true)).status, 'applied');
+  assert.equal((await migrateTestHistory(db, true)).status, 'already applied');
+  const history = new TestCaseHistoryService(store, new TestCaseHistoryRepository(), true);
+  const historyStore = new WorkspaceStore(db);
+  await historyStore.initialize();
+  const otherHistory = new TestCaseHistoryService(historyStore, new TestCaseHistoryRepository(), true);
+  assert.equal((await otherHistory.getVersion(project.id, firstVersion.id)).version, 1);
+  await Promise.all([
+    history.recordDesign(project.id, 'history-design', { ...content, assertions: [201] }),
+    otherHistory.recordDesign(project.id, 'history-design', { ...content, assertions: [202] }),
+  ]);
+  assert.equal((await history.coverage(project.id)).testCases, 1);
+  assert.equal((await store.run(() => new TestCaseHistoryRepository().load(project.id), false)).versions.length, 3);
+  await assert.rejects(otherHistory.getVersion(created[0].id, firstVersion.id), /not found/);
+  env.TESTFORGE_SHARED_TEST_HISTORY = 'true';
   const plugins = store.entities('plugins', () => new InMemoryPluginRepository());
   const plugin = id => ({ id, projectId: project.id, enabled: true });
   await Promise.all(created.map(({ id }) => plugins.create(plugin(id))));

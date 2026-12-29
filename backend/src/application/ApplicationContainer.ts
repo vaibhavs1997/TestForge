@@ -99,7 +99,8 @@ import { GenerationProvenanceService } from './requirements/GenerationProvenance
 import { GenerateAssertionsWithAI } from './assertion/GenerateAssertionsWithAI.js';
 import { GenerateExecutionPlanWithAI } from './requirements/GenerateExecutionPlanWithAI.js';
 import { GenerateTestSuiteWithAI } from './suite/GenerateTestSuiteWithAI.js';
-import { TestCaseVersionService } from './requirements/TestCaseVersionService.js';
+import { TestCaseHistoryService } from './requirements/TestCaseHistoryService.js';
+import { TestCaseHistoryRepository } from '../infrastructure/test-case-history/TestCaseHistoryRepository.js';
 
 /**
  * ApplicationContainer - constructs every repository, service, and shared
@@ -124,7 +125,6 @@ import { TestCaseVersionService } from './requirements/TestCaseVersionService.js
  *  16. Pipeline orchestrators (need repositories + AI use cases)
  */
 export class ApplicationContainer {
-  readonly testCaseVersionService = new TestCaseVersionService();
   private readonly persistenceDriver = persistenceDriverFor(process.env);
   readonly projectDatabase = this.persistenceDriver === 'postgres'
     ? new PostgresConnection(projectDatabaseConfig(process.env)) : undefined;
@@ -132,6 +132,7 @@ export class ApplicationContainer {
   private readonly dbPath = process.env.DB_PATH || './data/testforge.db';
 
   readonly workspaceStore = new WorkspaceStore(this.projectDatabase);
+  readonly testCaseVersionService = new TestCaseHistoryService(this.workspaceStore, new TestCaseHistoryRepository());
   readonly projectRepository = createProjectRepository(this.persistenceDriver, this.dbPath, this.projectDatabase);
 
   // ─── EventBus ──────────────────────────────────────────

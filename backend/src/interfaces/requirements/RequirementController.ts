@@ -19,7 +19,7 @@ import { ExecutionPlanRepository } from '../../infrastructure/requirements/Execu
 import { createSuccessResponse } from "../../shared/ApiResponse.js";
 import type { DesignStatus, RequestOverride } from '../../domain/requirements/TestDesignEntity.js';
 import type { ExecutionPlanStatus } from '../../domain/requirements/ExecutionPlanEntity.js';
-import type { TestCaseVersionService } from '../../application/requirements/TestCaseVersionService.js';
+import type { TestCaseHistoryService } from '../../application/requirements/TestCaseHistoryService.js';
 
 export class RequirementController {
     constructor(
@@ -39,7 +39,7 @@ export class RequirementController {
         private readonly getRequirementMappingContextUseCase: GetRequirementMappingContext,
         private readonly testDesignRepository: TestDesignRepository,
         private readonly executionPlanRepository: ExecutionPlanRepository,
-        private readonly testCaseVersionService?: TestCaseVersionService,
+        private readonly testCaseVersionService?: TestCaseHistoryService,
     ) { }
     async listRequirements(req: Request, res: Response): Promise<void> {
         const projectId = req.params.projectId;
@@ -143,7 +143,7 @@ export class RequirementController {
             acceptanceCriteriaIds: (requirement.acceptanceCriteria || []).map((criterion: any) => criterion.id),
             operationIds: requirement.relatedOperations?.length ? requirement.relatedOperations : undefined,
         };
-        res.status(200).json(createSuccessResponse(this.testCaseVersionService.coverage(req.params.projectId, scope)));
+        res.status(200).json(createSuccessResponse(await this.testCaseVersionService.coverage(req.params.projectId, scope)));
     }
     async planExecution(req: Request, res: Response): Promise<void> {
         const { requirementId } = req.params;

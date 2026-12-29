@@ -1,3 +1,4 @@
+import { checkSharedTestHistory } from './infrastructure/test-case-history/TestCaseHistoryMigration.js';
 import { createPhase9Routes } from './interfaces/ai-provider/Phase9Routes.js';
 import { workerHeartbeatSummary } from './infrastructure/metrics/WorkerHeartbeats.js';
 import { createQualityIntelligenceRoutes } from './interfaces/ai-provider/QualityIntelligenceRoutes.js';
@@ -93,6 +94,7 @@ async function bootstrap(): Promise<void> {
     process.exit(1);
   }
 
+  await checkSharedTestHistory(container.projectDatabase);
   if (container.projectDatabase) {
     await checkProjectDatabase(container.projectDatabase, true);
     await container.workspaceStore.initialize();

@@ -20,7 +20,7 @@ import type { RuntimeVariableRepository } from '../../domain/knowledge/RuntimeVa
 import type { DependencyRepository } from '../../domain/knowledge/DependencyRepository.js';
 import { operationDependencyResolver } from './OperationDependencyResolver.js';
 import { GenerationProvenanceService, type GenerationAiEvidence } from './GenerationProvenanceService.js';
-import type { TestCaseVersionService } from './TestCaseVersionService.js';
+import type { TestCaseHistoryService } from './TestCaseHistoryService.js';
 import type { FieldDataRuleRepository } from '../../domain/test-data/FieldDataRuleRepository.js';
 import { selectByBudget, type GenerationBudget } from './GenerationBudget.js';
 
@@ -73,7 +73,7 @@ export class GenerateRequirementTestCases {
     private readonly runtimeVariableRepository?: RuntimeVariableRepository,
     private readonly dependencyRepository?: DependencyRepository,
     private readonly provenanceService = new GenerationProvenanceService(),
-    private readonly testCaseVersionService?: TestCaseVersionService,
+    private readonly testCaseVersionService?: TestCaseHistoryService,
     private readonly fieldDataRuleRepository?: FieldDataRuleRepository,
   ) {}
 

@@ -45,6 +45,7 @@ import { InMemoryNotificationRepository } from '../infrastructure/notification/N
 import { InMemoryVersionRepository } from '../infrastructure/versioning/VersionRepository.js';
 import { InMemoryAuditLogRepository } from '../infrastructure/audit/AuditLogRepository.js';
 import { InMemoryPluginRepository } from '../infrastructure/plugin/PluginRepository.js';
+import { PostgresSecretStore } from '../infrastructure/security/PostgresSecretStore.js';
 import { LocalSecretStore } from '../infrastructure/security/LocalSecretStore.js';
 
 // ─── Domain ──────────────────────────────────────────────
@@ -170,7 +171,8 @@ export class ApplicationContainer {
   readonly jobStorage = new JobStorage(this.projectDatabase);
   readonly durableJobRepository = this.jobStorage.jobs;
   readonly schedulerLeaseRepository = this.jobStorage.leases;
-  readonly secretStore = new LocalSecretStore();
+  readonly secretStore = process.env.TESTFORGE_SHARED_SECRETS === 'true' && this.projectDatabase
+    ? new PostgresSecretStore(this.projectDatabase) : new LocalSecretStore();
   readonly testDataResolutionService = new TestDataResolutionService(
     this.dataSourceMappingRepository,
     this.datasetRowRepository,

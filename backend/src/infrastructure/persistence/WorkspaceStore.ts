@@ -44,15 +44,20 @@ export class WorkspaceStore {
     this.enabled = version >= 2;
   }
 
-  async run<T>(work: () => Promise<T>, write = true): Promise<T> {
+  async run<T>(work: () => Promise<T>, write = true, historyProjectId?: string): Promise<T> {
     const db = this.db;
     if (!db || !this.enabled) return work();
     const parent = transaction.getStore();
-    if (parent?.db === db && parent.active) return work();
+    if (historyProjectId && !/^[\w-]{1,128}$/.test(historyProjectId)) throw new Error('Invalid project identifier.');
+    if (parent?.db === db && parent.active) {
+      if (write && historyProjectId) await parent.client.query('SELECT pg_advisory_xact_lock(74632016,hashtext($1))', [historyProjectId]);
+      return work();
+    }
     try {
       return await db.withTransaction(async client => {
-        // One writer across collections while legacy repositories still replace whole lists.
-        if (write) await client.query('SELECT pg_advisory_xact_lock(74632012)');
+        // History replaces one project snapshot. Legacy repositories still need the global writer lock.
+        if (write && historyProjectId) await client.query('SELECT pg_advisory_xact_lock(74632016,hashtext($1))', [historyProjectId]);
+        else if (write) await client.query('SELECT pg_advisory_xact_lock(74632012)');
         const context = { db, client, active: true };
         try { return await transaction.run(context, work); }
         finally { context.active = false; }
@@ -203,4 +208,18 @@ export async function findDatasetRow(id: string): Promise<{ row: DatasetRowEntit
   const result = await client.query<{ payload: DatasetRowEntity }>(
     "SELECT payload FROM testforge.workspace_records WHERE collection='test-data/rows' AND payload->>'id'=$1 ORDER BY scope, ordinal LIMIT 1", [id]);
   return { row: result.rows[0]?.payload ?? null };
+}
+
+/** Access to the current workspace transaction for targeted repositories. */
+export function workspaceTransactionClient(): PostgresClient {
+  const client = current();
+  if (!client) throw new AppError(503, 'Shared workspace transaction is required.');
+  return client;
+}
+
+/** Reuse a transaction when a nested adapter targets the same database. */
+export function workspaceTransactionFor(db: PostgresConnection): PostgresClient | undefined {
+  const context = transaction.getStore();
+  if (!context || context.db !== db) return undefined;
+  return current();
 }

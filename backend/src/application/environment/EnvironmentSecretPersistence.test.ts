@@ -22,6 +22,18 @@ describe('EnvironmentSecretPersistence', () => {
     expect(response).toMatchObject({ variables: { baseUrl: 'https://api.example.test', accessToken: { masked: true } } });
   });
 
+  it('rejects an existing secret owned by another project before updating it', async () => {
+    const secrets = {
+      metadata: vi.fn().mockResolvedValue({ projectId: 'other' }),
+      set: vi.fn(), update: vi.fn(), get: vi.fn(), delete: vi.fn(),
+    };
+    await expect(persistEnvironmentSecrets({
+      projectId: 'project-1', environmentId: 'environment-1', variables: { apiKey: 'secret' },
+    }, secrets)).rejects.toThrow('ownership mismatch');
+    expect(secrets.update).not.toHaveBeenCalled();
+    expect(secrets.set).not.toHaveBeenCalled();
+  });
+
   it('masks legacy sensitive literals on backend reads', () => {
     expect(maskEnvironmentSecrets({ variables: { password: 'old-password', region: 'us-east-1' } }))
       .toEqual({ variables: { password: { masked: true }, region: 'us-east-1' } });

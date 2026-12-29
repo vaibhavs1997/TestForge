@@ -65,7 +65,16 @@ router.all(base + '/mock/*', asyncHandler(async (req, res) => {
   res.status(mock.status).json(mock.body);
 }));
 router.get(base + '/history', asyncHandler(async (req, res) => {
-  const entries = await workspaceStore.run(() => new ExecutionHistoryRepository().list(req.params.projectId), false);
+  const history = new ExecutionHistoryRepository();
+  if (req.query.limit !== undefined || req.query.cursor !== undefined) {
+    const limit = req.query.limit === undefined ? 50 : Number(req.query.limit);
+    if ((req.query.limit !== undefined && typeof req.query.limit !== 'string') ||
+        (req.query.cursor !== undefined && typeof req.query.cursor !== 'string')) throw new ValidationError('Invalid history pagination.');
+    const page = await workspaceStore.run(() => history.page(req.params.projectId, limit, req.query.cursor as string | undefined), false);
+    res.json(createSuccessResponse(page));
+    return;
+  }
+  const entries = await workspaceStore.run(() => history.list(req.params.projectId), false);
   res.json(createSuccessResponse(entries));
 }));
 router.get(base + '/plans', asyncHandler(async (req, res) => {

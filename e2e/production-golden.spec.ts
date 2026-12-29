@@ -404,11 +404,18 @@ test('quality reviews and evaluations stay project scoped', async ({ request, pa
   const datasets = await unwrap(await request.get(root + '/quality/evaluation-datasets', { headers: auth }));
   expect(datasets[0].id).toBe(dataset.id);
   expect((await request.get(root + '/quality/reviews', { headers: headers([]) })).status()).toBe(403);
+  const maintenance = await unwrap(await request.get(root + '/quality/maintenance-suggestions', { headers: auth }));
+  expect(maintenance).toMatchObject({ total: 0, suggestions: [], historyWindow: 10 });
+  expect((await request.get(root + '/quality/maintenance-suggestions', { headers: headers([]) })).status()).toBe(403);
+
   await page.addInitScript(jwtToken => sessionStorage.setItem('testforge_jwt', jwtToken), token([project.id]));
   await page.goto('/projects/' + project.id + '/execution/quality');
   await expect(page.getByRole('heading', { name: 'Quality intelligence' })).toBeVisible();
   await page.getByRole('button', { name: 'Reviews' }).click();
   await expect(page.getByText(/coverage ·/).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Maintenance' }).click();
+  await expect(page.getByText('No suggestions found.')).toBeVisible();
+
 });
 
 

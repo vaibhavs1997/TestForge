@@ -127,6 +127,9 @@ jobs:
         with:
           node-version: 22
 
+      - name: Audit full dependency tree
+        run: npm audit --audit-level=high
+
       - name: Audit backend dependencies
         run: npm audit --audit-level=high --omit=dev --workspace backend
 

@@ -72,3 +72,11 @@ Automation routes require the same project authorization as other project APIs. 
 ## Quality intelligence
 
 Quality intelligence uses project-scoped providers. External generation requires explicit enablement and respects local-only governance. Azure and Bedrock credentials are restricted to validated public cloud origins. Knowledge citations are checked against retrieved project evidence.
+
+## Phase 9 cloud identity
+
+Deployment cloud identities are opt-in and restricted by project allowlists.
+Azure identity tokens are sent only to explicitly allowlisted resource hosts.
+AWS web identity exchange uses regional STS endpoints. Token exchange and
+inference retain outbound validation. Store identity credentials and workload
+token files on the server. See [Phase 9](PHASE9_AI.md) for configuration.

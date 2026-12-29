@@ -13,6 +13,31 @@ const panel = 'space-y-3 rounded-xl border border-border bg-surface p-4';
 function useQualityQuery<T>(projectId: string, key: string, url: string) {
   return useQuery({ queryKey: ['quality', projectId, key], queryFn: async () => (await apiAxios.get(url)).data.data as T });
 }
+type MaintenanceSuggestion = {
+  kind: string; priority: 'high' | 'medium' | 'low'; planIds: string[]; evidenceIds: string[];
+  reason: string; action: string;
+};
+function MaintenancePanel({ projectId, url }: { projectId: string; url: string }) {
+  const query = useQualityQuery<{ total: number; suggestions: MaintenanceSuggestion[]; historyWindow: number }>(
+    projectId, 'maintenance', url);
+  return <section className={panel}>
+    <h2 className='font-semibold'>Plan maintenance</h2>
+    <p className='text-sm text-text-secondary'>Review suggestions from saved plans and recent execution evidence. No plans are changed automatically.</p>
+    <Button variant='outline' disabled={query.isFetching} onClick={() => void query.refetch()}>Refresh suggestions</Button>
+    {query.isLoading && <p role='status'>Loading suggestions…</p>}
+    {query.error && <p role='alert'>Could not load maintenance suggestions.</p>}
+    {query.data && <>
+      <p className='text-sm'>{query.data.total} suggestions found. Showing up to 100, using the latest {query.data.historyWindow} completed steps per plan.</p>
+      {!query.data.suggestions.length && <p className='text-sm text-text-secondary'>No suggestions found.</p>}
+      {query.data.suggestions.map(item => <article key={item.kind + ':' + item.planIds[0]} className='space-y-1 border-t border-border py-3 text-sm'>
+        <h3 className='font-semibold'>{item.priority.toUpperCase()} · {item.kind.replace(/-/g, ' ')}</h3>
+        <p>{item.reason}</p><p>{item.action}</p>
+        <p className='break-words text-text-secondary'>Plans: {item.planIds.join(', ')}</p>
+        {!!item.evidenceIds.length && <p className='break-words text-text-secondary'>Evidence: {item.evidenceIds.join(', ')}</p>}
+      </article>)}
+    </>}
+  </section>;
+}
 export function QualityPage({ projectId }: { projectId: string }) {
   const root = API_BASE_URL + '/projects/' + encodeURIComponent(projectId);
   const base = root + '/quality';
@@ -22,7 +47,7 @@ export function QualityPage({ projectId }: { projectId: string }) {
   const reviews = useQualityQuery<Review[]>(projectId, 'reviews', base + '/reviews');
   const datasets = useQualityQuery<Dataset[]>(projectId, 'datasets', base + '/evaluation-datasets');
   const runs = useQualityQuery<EvaluationRun[]>(projectId, 'runs', base + '/evaluation-runs');
-  const [tab, setTab] = useState<'overview' | 'knowledge' | 'evaluations' | 'reviews' | 'release' | 'regression'>('overview');
+  const [tab, setTab] = useState<'overview' | 'knowledge' | 'evaluations' | 'reviews' | 'release' | 'regression' | 'maintenance'>('overview');
   const [provider, setProvider] = useState('');
   const [compareProviders, setCompareProviders] = useState<string[]>([]);
   const [operations, setOperations] = useState('');
@@ -53,7 +78,7 @@ export function QualityPage({ projectId }: { projectId: string }) {
     <header><h1 className='text-2xl font-semibold text-text'>Quality intelligence</h1>
       <p className='text-sm text-text-secondary'>Review evidence, compare models and prepare release summaries.</p></header>
     <nav aria-label='Quality sections' className='flex flex-wrap gap-2'>
-      {(['overview','knowledge','evaluations','reviews','regression','release'] as const).map(t => <Button key={t} size='sm'
+      {(['overview','knowledge','evaluations','reviews','regression','maintenance','release'] as const).map(t => <Button key={t} size='sm'
         variant={tab === t ? 'default' : 'outline'} onClick={() => { setTab(t); setOutput(''); setNotice(''); }}>{t[0].toUpperCase() + t.slice(1)}</Button>)}
     </nav>
     {(notice || error) && <p role='status' className='rounded-lg border border-border p-3 text-sm'>{notice || error?.message}</p>}
@@ -108,6 +133,7 @@ export function QualityPage({ projectId }: { projectId: string }) {
       }, true, true)}>Rank plans</Button>
       <Button variant='outline' disabled={busy} onClick={() => void action('/business-rule-suggestions', {}, true, true)}>Suggest business rules</Button>
     </section>}
+    {tab === 'maintenance' && <MaintenancePanel projectId={projectId} url={base + '/maintenance-suggestions'} />}
     {tab === 'release' && <section className={panel}><h2 className='font-semibold'>Release narrative</h2>
       <Button disabled={busy} onClick={() => void action('/release-narrative', provider ? { providerId: provider } : {}, true)}>Generate narrative</Button>
       <p className='text-xs text-text-secondary'>Narratives support review and do not approve a release.</p></section>}

@@ -337,6 +337,12 @@ deployed successfully.
 
 See the [staging deployment guide](docs/single-node-staging-deployment.md) for
 runtime configuration and verification.
+### Vercel frontend previews
+
+See [Vercel previews](docs/VERCEL_PREVIEWS.md) for the API URL, CORS and
+persistent backend requirements. A preview without a configured API displays
+a setup notice.
+
 ## Website launch readiness
 
 See the [website launch checklist](docs/LAUNCH_CHECKLIST.md) for the 20-item review, deployment settings and remaining launch decisions.

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { validateConfig } from '../../config.js';
 import { executionRole, workerConcurrency } from '../../application/jobs/ExecutionRole.js';
 import type { PostgresConnection } from '../database/PostgresConnection.js';
@@ -12,6 +13,7 @@ export interface ReadinessCheck {
 }
 export interface DeploymentReport {
   target: DeploymentTarget;
+  bindingFingerprint?: string;
   status: 'ready' | 'blocked';
   checks: ReadinessCheck[];
 }
@@ -42,6 +44,7 @@ export async function deploymentPreflight(
   verifyVolume: (db: PostgresConnection, startup?: boolean) => Promise<void> = checkProjectDatabase,
 ): Promise<DeploymentReport> {
   const checks: ReadinessCheck[] = [];
+  let bindingFingerprint: string | undefined;
   const add = (id: string, status: ReadinessCheck['status'], detail: string) => checks.push({ id, status, detail });
   try {
     validateConfig(env);
@@ -90,7 +93,11 @@ export async function deploymentPreflight(
       add('volume-binding', 'fail', 'Volume binding or project registry validation failed.');
     }
     try {
-      const version = (await db.query('SELECT version FROM testforge.project_registry')).rows[0]?.version;
+      const registry = (await db.query('SELECT version,volume_id,source_hash FROM testforge.project_registry')).rows[0];
+      const version = registry?.version;
+      if (typeof registry?.volume_id === 'string' && typeof registry?.source_hash === 'string') {
+        bindingFingerprint = createHash('sha256').update(JSON.stringify([registry.volume_id, registry.source_hash])).digest('hex');
+      }
       add('registry-version', version === 3 ? 'pass' : 'fail',
         version === 3 ? 'Workspace and durable job migrations are at version 3.' : 'Upgrade the project registry to version 3.');
     } catch { add('registry-version', 'fail', 'Project registry version could not be verified.'); }
@@ -153,6 +160,6 @@ export async function deploymentPreflight(
       'Multi-replica deployment is disabled by the runtime configuration and storage locks.');
     else add('replica-topology', 'pass', 'Single-backend deployment selected.');
     add('recovery-evidence', 'warn', 'This read-only check cannot verify backup restoration or cross-host failure recovery. Run an isolated recovery drill.');
-    return { target, status: checks.some(check => check.status === 'fail') ? 'blocked' : 'ready', checks };
+    return { target, bindingFingerprint, status: checks.some(check => check.status === 'fail') ? 'blocked' : 'ready', checks };
   }
 }

@@ -138,3 +138,8 @@ See [Phase 10 durability](PHASE10_DURABILITY.md) for migration and topology limi
 The Phase 11 preflight is a separate read-only CLI. It checks the configured
 runtime role, PostgreSQL schemas and volume binding. It never enables
 distributed operation. See [Phase 11](PHASE11_DEPLOYMENT_VERIFICATION.md).
+
+
+Phase 11 adds isolated volume restoration, disposable recovery drills and
+workspace lock benchmarks. Operator-supplied topology evidence cannot
+override the runtime guard. See [Phase 11](PHASE11_DEPLOYMENT_VERIFICATION.md).

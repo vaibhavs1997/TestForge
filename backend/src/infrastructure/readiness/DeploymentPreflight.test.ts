@@ -20,7 +20,9 @@ function database(options: { version?: number; fingerprint?: string; missingPerm
     verifyConnection: vi.fn(async () => undefined),
     query: vi.fn(async (sql: string) => {
       queries.push(sql);
-      if (sql.includes('SELECT version FROM')) return { rows: [{ version: options.version ?? 3 }] };
+      if (sql.includes('SELECT version,volume_id,source_hash FROM')) return { rows: [{
+        version: options.version ?? 3, volume_id: 'test-volume', source_hash: 'test-source',
+      }] };
       if (sql.includes('jsonb_to_recordset')) return { rows: options.missingPermission
         ? [{ table_name: 'testforge.shared_secrets', privilege: 'UPDATE' }] : [] };
       if (sql.includes('AS test_history')) return { rows: [{
@@ -39,6 +41,7 @@ describe('deployment preflight', () => {
     const { db, queries } = database();
     const report = await deploymentPreflight(env, 'single', db as never, volume);
     expect(report.status).toBe('ready');
+    expect(report.bindingFingerprint).toMatch(/^[a-f0-9]{64}$/);
     expect(report.checks.find(c => c.id === 'recovery-evidence')?.status).toBe('warn');
     expect(queries.every(sql => /^\s*SELECT\b/i.test(sql))).toBe(true);
     const output = JSON.stringify(report);

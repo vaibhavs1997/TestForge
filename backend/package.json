@@ -26,7 +26,8 @@
     "backup:create": "tsx scripts/backup.ts create",
     "backup:restore": "tsx scripts/backup.ts restore",
     "secrets:migrate": "tsx src/commands/migrateSecrets.ts",
-    "execution-history:migrate": "tsx src/commands/migrateExecutionHistory.ts"
+    "execution-history:migrate": "tsx src/commands/migrateExecutionHistory.ts",
+    "deployment:preflight": "tsx src/commands/deploymentPreflight.ts"
   },
   "dependencies": {
     "axios": "^1.19.0",

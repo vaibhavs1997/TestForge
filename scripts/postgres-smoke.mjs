@@ -13,6 +13,7 @@ import { WorkspaceStore, readJsonArray, writeJsonArray } from '../backend/dist/i
 import { TestCaseVersionService } from '../backend/dist/application/requirements/TestCaseVersionService.js';
 import { TestCaseHistoryService } from '../backend/dist/application/requirements/TestCaseHistoryService.js';
 import { TestCaseHistoryRepository } from '../backend/dist/infrastructure/test-case-history/TestCaseHistoryRepository.js';
+import { deploymentPreflight } from '../backend/dist/infrastructure/readiness/DeploymentPreflight.js';
 import { migrateTestHistory } from '../backend/dist/infrastructure/test-case-history/TestCaseHistoryMigration.js';
 import { migrateSecrets, rotateSecrets } from '../backend/dist/infrastructure/security/SecretStoreMigration.js';
 import { PostgresSecretStore } from '../backend/dist/infrastructure/security/PostgresSecretStore.js';
@@ -339,6 +340,16 @@ try {
   await audit.create(event);
   assert.equal((await new PostgresAuditLogRepository(db).findById(event.id)).projectId, project.id);
   await assert.rejects(audit.delete(event.id), /append-only/);
+
+  // Verify the real catalog and runtime privileges without modifying application data.
+  await db.query(readFileSync(join(original, 'docs/ci/phase8-rate-limits.sql'), 'utf8'));
+  const preflightEnv = { ...env, NODE_ENV: 'staging', CORS_ORIGIN: 'https://example.test',
+    TESTFORGE_ALLOW_SINGLE_NODE_JSON: 'true', TESTFORGE_SHARED_TEST_HISTORY: 'true',
+    TESTFORGE_SHARED_SECRETS: 'true', TESTFORGE_SHARED_EXECUTION_HISTORY: 'true',
+    TESTFORGE_POSTGRES_AUDIT: 'true', TESTFORGE_SHARED_RATE_LIMIT: 'true' };
+  const preflight = await deploymentPreflight(preflightEnv, 'single', db);
+  assert.equal(preflight.status, 'ready', JSON.stringify(preflight.checks.filter(c => c.status === 'fail')));
+  assert.equal((await deploymentPreflight(preflightEnv, 'multi', db)).status, 'blocked');
 
   const origin = 'http://127.0.0.1:' + httpPort;
   const headers = projects => ({ Authorization: 'Bearer ' + jwt.sign({ sub: 'smoke', projects }, env.TESTFORGE_JWT_SECRET) });

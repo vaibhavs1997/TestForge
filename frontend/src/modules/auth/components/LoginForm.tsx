@@ -1,5 +1,5 @@
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Button } from '../../../components/ui/Button';
 import { PasswordField } from './PasswordField';
 import { authApi } from '../../../services/authApi';
@@ -23,6 +23,8 @@ export const LoginForm: React.FC<LoginFormProps> = ({
   onSwitchToRegister,
   footerClassName,
 }) => {
+  const [challenge, setChallenge] = React.useState('');
+  const [code, setCode] = React.useState('');
   const [email, setEmail] = React.useState('');
   const [password, setPassword] = React.useState('');
   const [fieldErrors, setFieldErrors] = React.useState<FieldErrors>({});
@@ -43,6 +45,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({
     setFormAlert(null);
     try {
       const result = await authApi.login(email.trim().toLowerCase(), password);
+      if ('mfaRequired' in result) { setChallenge(result.challenge); return; }
       setSession(result.accessToken, result.user);
       onSuccess?.();
       navigate(redirectTo, { replace: true });
@@ -52,6 +55,24 @@ export const LoginForm: React.FC<LoginFormProps> = ({
       setIsSubmitting(false);
     }
   };
+
+  if (challenge) return <form className="space-y-4" onSubmit={async event => {
+    event.preventDefault(); setIsSubmitting(true); setFormAlert(null);
+    try {
+      const result = await authApi.completeMfa(challenge, code);
+      setSession(result.accessToken, result.user); onSuccess?.(); navigate(redirectTo, { replace: true });
+    } catch { setFormAlert({ type: 'error', message: 'Invalid or expired authenticator code' }); }
+    finally { setIsSubmitting(false); }
+  }}>
+    <label className="block text-sm">Authenticator or recovery code
+      <input className="mt-2 w-full rounded-lg border border-border bg-surface p-2" required
+        autoComplete="one-time-code" maxLength={24}
+        value={code} onChange={event => setCode(event.target.value)} />
+    </label>
+    {formAlert && <p role="alert">{formAlert.message}</p>}
+    <Button type="submit" disabled={isSubmitting}>Verify code</Button>
+    <Button type="button" variant="outline" onClick={() => { setChallenge(''); setCode(''); setFormAlert(null); }}>Back</Button>
+  </form>;
 
   return (
     <>
@@ -119,6 +140,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({
         </Button>
       </form>
 
+      <p className="mt-4 text-center text-sm"><Link to="/forgot-password" className="text-primary underline">Forgot password?</Link></p>
       {onSwitchToRegister ? (
         <p className={cn('mt-6 text-center text-sm text-text-secondary', footerClassName)}>
           No account?{' '}

@@ -38,15 +38,16 @@ export const authApi = {
   me: () => httpClient.get<MeResponse>('/me'),
 
   login: (email: string, password: string) =>
-    httpClient.post<LoginResponse>('/auth/login', { email, password }),
+    httpClient.post<LoginResponse | { mfaRequired: true; challenge: string }>('/auth/login', { email, password }),
 
+  completeMfa: (challenge: string, code: string) => httpClient.post<LoginResponse>('/auth/mfa', { challenge, code }),
   register: (input: {
     email: string;
     password: string;
     firstName: string;
     lastName: string;
     organizationName: string;
-  }) => httpClient.post<LoginResponse>('/auth/register', input),
+  }) => httpClient.post<LoginResponse | { verificationRequired: true }>('/auth/register', input),
 };
 
 export default authApi;

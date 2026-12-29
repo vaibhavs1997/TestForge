@@ -5,10 +5,14 @@ import { timingSafeEqual } from 'node:crypto';
 import { AppError, UnauthorizedError, ForbiddenError, NotFoundError } from '../../shared/errors.js';
 import { getAuthConfig } from '../../config.js';
 import { isProjectIdInAuthScope, projectPermission, teamCapabilities, isProjectOwnedBySubject } from './projectAccess.js';
+import { isMongoConnected } from '../../infrastructure/auth/mongoClient.js';
+import { sessionExists } from '../../application/auth/AccountSecurity.js';
+import { accountSessionValid } from '../../application/auth/PasswordRecovery.js';
 import type { UserRole } from '../../domain/auth/types.js';
 
 export interface AuthContext {
   subject: string;
+  sessionId?: string;
   email?: string;
   tenantId?: string;
   role?: UserRole;
@@ -80,7 +84,7 @@ function buildAuthFromJwtPayload(payload: jwt.JwtPayload): AuthContext | null {
 /**
  * When TESTFORGE_API_KEY, TESTFORGE_JWT_SECRET, and/or MONGODB_URI (enterprise) is set, require valid credentials on /api.
  */
-export function authenticate(req: Request, _res: Response, next: NextFunction): void {
+export async function authenticate(req: Request, _res: Response, next: NextFunction): Promise<void> {
   const authConfig = getAuthConfig();
   if (!authConfig.enabled) {
     return next();
@@ -99,12 +103,24 @@ export function authenticate(req: Request, _res: Response, next: NextFunction): 
   if (authConfig.jwtSecret) {
     try {
       const payload = jwt.verify(token, authConfig.jwtSecret) as jwt.JwtPayload;
+      if (payload.accountSession === true || (isMongoConnected() && typeof payload.tenantId === 'string' && !payload.projects)) {
+        try {
+          if (!payload.sub || !(await accountSessionValid(payload.sub, payload.iat))) {
+            return next(new UnauthorizedError('Session expired'));
+          }
+        } catch { return next(new UnauthorizedError('Session unavailable')); }
+      }
+      if (payload.accountSession === true && typeof payload.sessionId === 'string' &&
+          !(await sessionExists(String(payload.sub), payload.sessionId))) {
+        return next(new UnauthorizedError('Session revoked'));
+      }
       const ctx = buildAuthFromJwtPayload(payload);
       if (!ctx) {
         return next(
           new ForbiddenError('JWT must include tenantId (login token) or projects claim (array or "*")'),
         );
       }
+      if (payload.accountSession === true && typeof payload.sessionId === 'string') ctx.sessionId = payload.sessionId;
       req.auth = ctx;
       return next();
     } catch {

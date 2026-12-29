@@ -1,5 +1,6 @@
 // External libraries
 import React from 'react';
+import { AccountSecurityPanel } from '../components/AccountSecurityPanel';
 import { PageHeader } from '../../../components/layout/PageHeader';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../../components/ui/Card';
 import { Button } from '../../../components/ui/Button';
@@ -140,6 +141,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = () => {
         </div>
       </div>
 
+      {activeTab === 'security' ? <AccountSecurityPanel /> : <>
       {/* Settings Content */}
       <div className='grid grid-cols-1 gap-6 lg:grid-cols-3'>
         {/* Left Column - Settings Forms */}
@@ -450,6 +452,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = () => {
           </CardContent>
         </Card>
       </div>
+      </>}
     </div>
   );
 };

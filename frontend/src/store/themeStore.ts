@@ -1,54 +1,42 @@
-// External libraries
 import { create } from 'zustand';
 
-// Shared constants
-
-// Shared types
-
-// Hooks
-
-// Services
-
-// Components
-
-// Styles
-
+export type ThemePreference = 'light' | 'dark' | 'system';
 interface ThemeState {
   theme: 'light' | 'dark';
+  preference: ThemePreference;
+  setPreference: (preference: ThemePreference) => void;
   toggleTheme: () => void;
 }
 
-function getInitialTheme(): 'light' | 'dark' {
-  if (typeof window === 'undefined') {
-    return 'light';
-  }
-
-  const storedTheme = window.localStorage.getItem('theme');
-  return storedTheme === 'dark' ? 'dark' : 'light';
+const media = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+  ? window.matchMedia('(prefers-color-scheme: dark)') : undefined;
+function resolveTheme(preference: ThemePreference): 'light' | 'dark' {
+  return preference === 'system' ? (media?.matches ? 'dark' : 'light') : preference;
 }
-
-function applyTheme(theme: 'light' | 'dark'): void {
-  if (typeof document === 'undefined') {
-    return;
-  }
-
-  document.documentElement.classList.toggle('dark', theme === 'dark');
+function applyTheme(theme: 'light' | 'dark') {
+  if (typeof document !== 'undefined') document.documentElement.classList.toggle('dark', theme === 'dark');
 }
-
+function initialPreference(): ThemePreference {
+  try {
+    const value = typeof window !== 'undefined' ? window.localStorage.getItem('theme') : null;
+    return value === 'light' || value === 'dark' ? value : 'system';
+  } catch { return 'system'; }
+}
 export const useThemeStore = create<ThemeState>((set, get) => {
-  // Initialize theme from localStorage and apply it only in browser contexts.
-  const initialTheme = getInitialTheme();
-  applyTheme(initialTheme);
-
-  return {
-    theme: initialTheme,
-    toggleTheme: () => {
-      const newTheme = get().theme === 'light' ? 'dark' : 'light';
-      applyTheme(newTheme);
-      if (typeof window !== 'undefined') {
-        window.localStorage.setItem('theme', newTheme);
-      }
-      set({ theme: newTheme });
-    },
+  const preference = initialPreference();
+  const theme = resolveTheme(preference);
+  applyTheme(theme);
+  const setPreference = (next: ThemePreference) => {
+    const resolved = resolveTheme(next);
+    applyTheme(resolved);
+    try { window.localStorage.setItem('theme', next); } catch { /* Storage may be unavailable. */ }
+    set({ preference: next, theme: resolved });
   };
+  return { theme, preference, setPreference, toggleTheme: () => setPreference(get().theme === 'dark' ? 'light' : 'dark') };
+});
+media?.addEventListener('change', () => {
+  if (useThemeStore.getState().preference !== 'system') return;
+  const theme = resolveTheme('system');
+  applyTheme(theme);
+  useThemeStore.setState({ theme });
 });

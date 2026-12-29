@@ -8,6 +8,9 @@ export class DurableJobWorker {
   private timer: NodeJS.Timeout | null = null;
   private stopping = false;
   private active = 0;
+  private succeeded = 0;
+  private failed = 0;
+  snapshot() { return { active: this.active, succeeded: this.succeeded, failed: this.failed }; }
   private readonly pending = new Set<Promise<void>>();
   readonly workerId = randomUUID();
 
@@ -90,11 +93,13 @@ export class DurableJobWorker {
         await this.jobs.fail(job.jobId, this.workerId, { message: 'Linked execution run did not complete successfully' }); return;
       }
       await this.jobs.acknowledge(job.jobId, this.workerId);
+      this.succeeded++;
       metrics.increment('durable_jobs_succeeded_total');
     } catch (error) {
       if (leaseLost || (await this.jobs.findById(job.jobId))?.status === 'CANCELLED') return;
       logger.error('Durable job failed', { jobId: job.jobId, error });
       await this.jobs.fail(job.jobId, this.workerId, { message: error instanceof Error ? error.message : String(error) });
+      this.failed++;
       metrics.increment('durable_jobs_failed_total');
     } finally {
       metrics.observe('durable_job_duration_seconds', (Date.now() - started) / 1000);

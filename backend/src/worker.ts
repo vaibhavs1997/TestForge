@@ -1,3 +1,4 @@
+import { publishWorkerHeartbeat } from './infrastructure/metrics/WorkerHeartbeats.js';
 import { checkAuditStorage } from './infrastructure/audit/AuditHealth.js';
 import { acquireWorkerStorageLock } from './infrastructure/persistence/RuntimeStorageLock.js';
 import './config/bootstrapEnv.js';
@@ -24,12 +25,25 @@ async function main() {
   await container.jobStorage.initialize();
   const { DurableJobWorker } = await import('./application/jobs/DurableJobWorker.js');
   const worker = new DurableJobWorker(container.durableJobRepository, container.executeSuite, concurrency, 30000, id => container.executePlan.cancel(id));
+  let heartbeat: NodeJS.Timeout | undefined;
+  let publishing = false;
+  if (process.env.TESTFORGE_WORKER_HEARTBEATS === 'true') {
+    await publishWorkerHeartbeat(db, worker.workerId, worker.snapshot());
+    heartbeat = setInterval(() => {
+      if (publishing) return;
+      publishing = true;
+      void publishWorkerHeartbeat(db, worker.workerId, worker.snapshot())
+        .catch(() => logger.error('Worker heartbeat publication failed.'))
+        .finally(() => { publishing = false; });
+    }, 10000);
+  }
   worker.start();
   logger.info('Execution worker started.');
   let stopping = false;
   const stop = async () => {
     if (stopping) return;
     stopping = true;
+    if (heartbeat) clearInterval(heartbeat);
     await worker.stop();
     await disconnectMongo();
     await db.close();

@@ -36,8 +36,8 @@ export function pageRows(rows: DatasetRowEntity[], options: RowPageOptions) {
   const value = (row: DatasetRowEntity) => sortBy === 'createdAt' ? row.createdAt : String(row.values[sortBy.slice(6)] ?? '');
   filtered.sort((a, b) => {
     const av = value(a), bv = value(b);
-    const comparison = typeof av === 'number' && typeof bv === 'number' ? av - bv : String(av).localeCompare(String(bv));
-    return (direction === 'asc' ? comparison : -comparison) || a.id.localeCompare(b.id);
+    const comparison = typeof av === 'number' && typeof bv === 'number' ? av - bv : Buffer.compare(Buffer.from(String(av)), Buffer.from(String(bv)));
+    return (direction === 'asc' ? comparison : -comparison) || Buffer.compare(Buffer.from(a.id), Buffer.from(b.id));
   });
   return { items: filtered.slice(offset, offset + limit), total: filtered.length };
 }

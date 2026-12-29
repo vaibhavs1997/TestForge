@@ -11,6 +11,18 @@ export class TestCaseVersionService {
   constructor(storagePath?: string) { this.storagePath = storagePath ?? (process.env.NODE_ENV === 'test' ? null : join(process.cwd(), 'data', 'runtime', 'test-case-versions.json')); this.restore(); }
   fingerprint(content: TestCaseVersionContent): string { return createHash('sha256').update(JSON.stringify({ requirementId: content.requirementId, acceptanceCriterionId: content.acceptanceCriterionId, operationId: content.operationId, scenarioIntent: content.scenarioIntent, mutationProvenance: content.mutationProvenance })).digest('hex'); }
   reconcile(projectId: string, candidates: TestCaseVersionContent[]): TestCaseVersionEntity[] { const output: TestCaseVersionEntity[] = []; const seen = new Set<string>(); for (const content of candidates) { const fp = this.fingerprint(content); if (seen.has(fp)) continue; seen.add(fp); let tc = [...this.cases.values()].find((item) => item.projectId === projectId && item.fingerprint === fp); if (!tc) { const id = randomUUID(); const v = this.newVersion(id, 1, content, 'GENERATED'); tc = new TestCaseEntity(id, projectId, fp, v.id, Date.now(), Date.now()); this.cases.set(id, tc); this.versions.set(v.id, v); output.push(v); continue; } const current = this.versions.get(tc.currentVersionId)!; if (JSON.stringify(this.withoutCoverage(current.content)) === JSON.stringify(this.withoutCoverage(content))) { output.push(current); continue; } const v = this.newVersion(tc.id, current.version + 1, content, 'REVIEW_REQUIRED'); tc.currentVersionId = v.id; tc.updatedAt = Date.now(); this.versions.set(v.id, v); output.push(v); } this.persist(); return output; }
+  /** Record a reviewed proposal as a new review-required version, preserving prior versions. */
+  recordDesign(projectId: string, designId: string, content: TestCaseVersionContent): TestCaseVersionEntity {
+    const existing = this.reviewQueue(projectId).find(item => (item.version.content.generatedContent as any)?.designId === designId);
+    const nextContent = { ...content, generatedContent: { ...(content.generatedContent as object || {}), designId } };
+    if (existing) return this.edit(existing.version.id, nextContent);
+    const id = randomUUID();
+    const version = this.newVersion(id, 1, nextContent, 'REVIEW_REQUIRED');
+    this.cases.set(id, new TestCaseEntity(id, projectId, this.fingerprint(nextContent), version.id, Date.now(), Date.now()));
+    this.versions.set(version.id, version);
+    this.persist();
+    return version;
+  }
   ingest(projectId: string, candidates: TestCaseVersionContent[]): TestCaseVersionEntity[] { return this.reconcile(projectId, candidates); }
   review(versionId: string, lifecycle: 'APPROVED' | 'REJECTED' | 'DEPRECATED', reviewer: string, reason?: string): TestCaseVersionEntity { const v = this.getVersion(versionId); v.lifecycle = lifecycle; v.reviewer = reviewer; v.reviewedAt = Date.now(); v.reviewReason = reason; this.persist(); return v; }
   getVersion(id: string): TestCaseVersionEntity { const v = this.versions.get(id); if (!v) throw new Error(`Test case version ${id} not found`); return v; }

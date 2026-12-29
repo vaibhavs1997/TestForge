@@ -1,3 +1,8 @@
+import { updateDatasetRow, deleteDatasetRow, reserveDatasetRow } from './DatasetRowMutations.js';
+import { insertDatasetRows } from './DatasetRowWrites.js';
+import type { DatasetRowEntity } from '../../domain/test-data/DatasetRowEntity.js';
+import { queryDatasetRowPage, queryDatasetRowDuplicate } from './DatasetRowPageQuery.js';
+import type { RowPageOptions } from '../../application/test-data/RowPage.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -156,4 +161,44 @@ export async function updateJsonArray<T>(file: string, fallback: T[], update: (r
   const next = await update(await readJsonFile(file, fallback));
   await writeJsonFile(file, next);
   return next;
+}
+
+export async function readDatasetRowPage(projectId: string, datasetId: string, options: RowPageOptions) {
+  const client = current();
+  return client ? queryDatasetRowPage(client, projectId, datasetId, options) : null;
+}
+
+export async function readDatasetRowDuplicate(projectId: string, datasetId: string, rowId: string, field: string, value: string | number | boolean) {
+  const client = current();
+  return client ? queryDatasetRowDuplicate(client, projectId, datasetId, rowId, field, value) : null;
+}
+
+export async function writeDatasetRows(projectId: string, rows: DatasetRowEntity[]): Promise<boolean> {
+  const client = current();
+  if (!client) return false;
+  await insertDatasetRows(client, projectId, rows);
+  return true;
+}
+
+export async function changeDatasetRow(id: string, patch: Partial<DatasetRowEntity>) {
+  const client = current();
+  return client ? { row: await updateDatasetRow(client, id, patch) } : null;
+}
+export async function removeDatasetRow(id: string): Promise<boolean> {
+  const client = current();
+  if (!client) return false;
+  await deleteDatasetRow(client, id);
+  return true;
+}
+export async function claimDatasetRow(projectId: string, datasetId: string, consumerId: string) {
+  const client = current();
+  return client ? { row: await reserveDatasetRow(client, projectId, datasetId, consumerId) } : null;
+}
+
+export async function findDatasetRow(id: string): Promise<{ row: DatasetRowEntity | null } | null> {
+  const client = current();
+  if (!client) return null;
+  const result = await client.query<{ payload: DatasetRowEntity }>(
+    "SELECT payload FROM testforge.workspace_records WHERE collection='test-data/rows' AND payload->>'id'=$1 ORDER BY scope, ordinal LIMIT 1", [id]);
+  return { row: result.rows[0]?.payload ?? null };
 }

@@ -336,3 +336,7 @@ TestForge follows a dev -> prod branching model with versioned releases.
 ## Website launch readiness
 
 See the [website launch checklist](docs/LAUNCH_CHECKLIST.md) for the 20-item review, deployment settings and remaining launch decisions.
+
+## Phase 9 AI workbench
+
+See [Phase 9 AI intelligence](docs/PHASE9_AI.md) for workflows, budgets and cloud identity configuration.

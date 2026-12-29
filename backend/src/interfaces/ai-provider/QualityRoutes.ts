@@ -1,3 +1,4 @@
+import { suggestMaintenance } from '../../application/ai/PlanMaintenanceSuggestions.js';
 import { answerQualityQuestion } from '../../application/ai/ProjectQualityAssistant.js';
 import { extractBusinessRules, selectRegressionPlans } from '../../application/ai/QualityRecommendations.js';
 import { Router } from 'express';
@@ -57,4 +58,13 @@ qualityRoutes.post('/projects/:projectId/quality-assistant', asyncHandler(async 
     container.executionRunRepository.findByProject(projectId),
   ]);
   res.json(createSuccessResponse(answerQualityQuestion(projectId, req.body?.question, requirements, plans, runs)));
+}));
+
+qualityRoutes.get('/projects/:projectId/quality/maintenance-suggestions', asyncHandler(async (req, res) => {
+  const projectId = req.params.projectId;
+  const [plans, runs] = await Promise.all([
+    container.executionPlanRepository.findByProject(projectId),
+    container.executionRunRepository.findByProject(projectId),
+  ]);
+  res.json(createSuccessResponse(suggestMaintenance(projectId, plans, runs)));
 }));

@@ -1,3 +1,4 @@
+import { azureIdentityConfigured, azureIdentityHostAllowed, azureAccessToken, awsIdentityConfigured, resolveAwsCredentials, signBedrock } from '../CloudIdentity.js';
 // ProviderAdapters - Concrete adapter implementations for each supported AI provider category.
 
 import type { AIProviderType } from '../../../domain/ai-provider/index.js';
@@ -224,17 +225,20 @@ export class AzureOpenAIAdapter extends StructuredVendorAdapter {
   protected readonly inputCostPer1K = 0.005;
   protected readonly outputCostPer1K = 0.015;
   protected headers(config: ProviderConfig) { return { 'api-key': config.apiKey || '', 'content-type': 'application/json' }; }
+  private async authHeaders(config: ProviderConfig) {
+    return config.apiKey ? this.headers(config) : { Authorization: 'Bearer ' + await azureAccessToken(config.projectId), 'content-type': 'application/json' };
+  }
   private origin(config: ProviderConfig) {
     return providerOrigin(config.endpoint, /^[a-z0-9-]+\.openai\.azure\.com$/);
   }
   override validateConfiguration(config: ProviderConfig) {
-    return [...super.validateConfiguration(config), ...(!this.origin(config) ? ['An Azure OpenAI resource HTTPS endpoint is required.'] : [])];
+    return [...super.validateConfiguration(config).filter(e => e !== 'API key is required.' || !azureIdentityConfigured(config.projectId)), ...(!config.apiKey && !azureIdentityHostAllowed(this.origin(config) || '') ? ['Azure identity endpoint is not allowlisted.'] : []), ...(!this.origin(config) ? ['An Azure OpenAI resource HTTPS endpoint is required.'] : [])];
   }
   override async health(config: ProviderConfig) {
     if (this.validateConfiguration(config).length) return { healthy: false, message: 'Invalid Azure configuration.' };
     try {
       await secureHttpExecutor.execute({ url: this.origin(config) + '/openai/models?api-version=2024-10-21',
-        method: 'GET', headers: this.headers(config), timeout: Math.min(config.timeout || 3000, 3000) });
+        method: 'GET', headers: await this.authHeaders(config), timeout: Math.min(config.timeout || 3000, 3000) });
       return { healthy: true, message: 'Azure OpenAI resource is reachable.' };
     } catch { return { healthy: false, message: 'Azure OpenAI resource is unreachable.' }; }
   }
@@ -243,7 +247,7 @@ export class AzureOpenAIAdapter extends StructuredVendorAdapter {
     try {
       const { data } = await secureHttpExecutor.execute<any>({
         url: this.origin(config) + '/openai/deployments/' + encodeURIComponent(config.model) + '/chat/completions?api-version=2024-10-21',
-        method: 'POST', headers: this.headers(config), timeout: config.timeout,
+        method: 'POST', headers: await this.authHeaders(config), timeout: config.timeout,
         data: { messages, max_tokens: options?.maxTokens ?? config.maxTokens ?? this.defaultMaxTokens,
           temperature: options?.temperature ?? config.temperature, top_p: options?.topP ?? config.topP,
           ...(options?.stop?.length ? { stop: options.stop } : {}) },
@@ -268,7 +272,7 @@ export class AWSBedrockAdapter extends StructuredVendorAdapter {
     return providerOrigin(config.endpoint, /^bedrock-runtime\.[a-z]{2}(?:-gov)?-[a-z]+-\d+\.amazonaws\.com$/);
   }
   override validateConfiguration(config: ProviderConfig) {
-    return [...super.validateConfiguration(config), ...(!this.origin(config) ? ['A regional Bedrock runtime HTTPS endpoint is required.'] : [])];
+    return [...super.validateConfiguration(config).filter(e => e !== 'API key is required.' || !awsIdentityConfigured(config.projectId)), ...(!this.origin(config) ? ['A regional Bedrock runtime HTTPS endpoint is required.'] : [])];
   }
   // Bedrock API keys authenticate inference operations. A health probe performs
   // a one-token inference and may incur a small provider charge.
@@ -282,14 +286,16 @@ export class AWSBedrockAdapter extends StructuredVendorAdapter {
   override async generate(config: ProviderConfig, messages: ProviderMessage[], options?: GenerateOptions) {
     this.check(config);
     try {
+      const url = this.origin(config) + '/model/' + encodeURIComponent(config.model) + '/converse';
+      const body = JSON.stringify({ system: messages.filter(m => m.role === 'system').map(m => ({ text: m.content })),
+        messages: messages.filter(m => m.role !== 'system').map(m => ({ role: m.role, content: [{ text: m.content }] })),
+        inferenceConfig: { maxTokens: options?.maxTokens ?? config.maxTokens ?? this.defaultMaxTokens,
+          temperature: options?.temperature ?? config.temperature, topP: options?.topP ?? config.topP,
+          ...(options?.stop?.length ? { stopSequences: options.stop } : {}) } });
+      const region = new URL(url).hostname.split('.')[1];
+      const headers = config.apiKey ? this.headers(config) : signBedrock(url, body, region, config.projectId, new Date(), await resolveAwsCredentials(config.projectId, region));
       const { data } = await secureHttpExecutor.execute<any>({
-        url: this.origin(config) + '/model/' + encodeURIComponent(config.model) + '/converse',
-        method: 'POST', headers: this.headers(config), timeout: config.timeout,
-        data: { system: messages.filter(m => m.role === 'system').map(m => ({ text: m.content })),
-          messages: messages.filter(m => m.role !== 'system').map(m => ({ role: m.role, content: [{ text: m.content }] })),
-          inferenceConfig: { maxTokens: options?.maxTokens ?? config.maxTokens ?? this.defaultMaxTokens,
-            temperature: options?.temperature ?? config.temperature, topP: options?.topP ?? config.topP,
-            ...(options?.stop?.length ? { stopSequences: options.stop } : {}) } },
+        url, method: 'POST', headers, timeout: config.timeout, data: body,
       });
       const content = data?.output?.message?.content?.map((p: { text?: string }) => p.text || '').join('');
       if (!content) throw new Error();

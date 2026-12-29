@@ -50,7 +50,10 @@ export class QualityEvaluationService {
         } catch { cases.push({ caseId: c.id, precision: 0, recall: 0, matched: 0, latencyMs: Date.now() - start, error: true }); }
       }
       results.push({ providerId, model: configurations.find(p => p.id === providerId)?.model, cases, meanPrecision: cases.reduce((n,c) => n + c.precision, 0) / cases.length,
-        meanRecall: cases.reduce((n,c) => n + c.recall, 0) / cases.length, errors: cases.filter(c => c.error).length });
+        meanRecall: cases.reduce((n,c) => n + c.recall, 0) / cases.length,
+        meanLatencyMs: cases.reduce((n,c) => n + c.latencyMs, 0) / cases.length,
+        totalTokens: cases.reduce((n,c) => n + ('usage' in c ? c.usage.totalTokens : 0), 0),
+        estimatedUsd: cases.reduce((n,c) => n + ('cost' in c ? c.cost.totalCost : 0), 0), errors: cases.filter(c => c.error).length });
     }
     return { id: randomUUID(), projectId, datasetId: dataset.id, createdAt: Date.now(), results };
   }

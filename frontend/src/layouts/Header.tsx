@@ -1,6 +1,7 @@
 // External libraries
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import { authStore } from '../store/authStore';
 import { Home, FolderKanban } from 'lucide-react';
 
 // Components
@@ -12,6 +13,8 @@ import { appPaths } from '../routes/paths';
 export const Header: React.FC = () => {
   const { preference, setPreference } = useThemeStore();
   const location = useLocation();
+  const user = authStore(s => s.user);
+  const loginRequired = authStore(s => s.loginRequired);
   const isInsideProject = /^\/projects\/[^/]+/.test(location.pathname);
   const isProjectsPage = location.pathname === appPaths.projects;
   const projectHeader = (() => {
@@ -50,6 +53,10 @@ export const Header: React.FC = () => {
       </div>
       <div className="flex items-center gap-3">
         <SessionBadge />
+        {((user && ['admin', 'owner'].includes(user.role)) || loginRequired === false) &&
+          <Link to="/admin/observability" className="rounded-lg border border-border px-3 py-2 text-sm text-text hover:bg-surface-secondary">
+            Operations
+          </Link>}
         {isInsideProject ? (
           <>
             <Link

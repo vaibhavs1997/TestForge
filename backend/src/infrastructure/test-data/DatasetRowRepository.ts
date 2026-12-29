@@ -1,5 +1,6 @@
-import { workspaceDirectories, readJsonArray, updateJsonArray } from '../persistence/WorkspaceStore.js';
+import { workspaceDirectories, readJsonArray, updateJsonArray, readDatasetRowPage } from '../persistence/WorkspaceStore.js';
 // DatasetRowRepository - File-based repository implementation for Dataset Rows
+import { pageRows, type RowPageOptions } from '../../application/test-data/RowPage.js';
 import { randomUUID } from 'node:crypto';
 import * as path from 'path';
 import { DatasetRowEntity } from '../../domain/test-data/DatasetRowEntity.js';
@@ -90,6 +91,13 @@ export class DatasetRowRepository {
       results.push(...rows);
     }
     return results;
+  }
+
+  async listPage(projectId: string, datasetId: string, options: RowPageOptions) {
+    const page = await readDatasetRowPage(projectId, datasetId, options);
+    if (page) return page;
+    const rows = (await this.listByProject(projectId)).filter(row => row.datasetId === datasetId);
+    return pageRows(rows, options);
   }
 
   async listByProject(projectId: string): Promise<DatasetRowEntity[]> {

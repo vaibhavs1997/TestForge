@@ -6,7 +6,7 @@ import { DeleteRow } from '../../application/test-data/DeleteRow.js';
 import { GetRow } from '../../application/test-data/GetRow.js';
 import { ListRows } from '../../application/test-data/ListRows.js';
 import { createSuccessResponse } from "../../shared/ApiResponse.js";
-import { parseRowPage, pageRows } from '../../application/test-data/RowPage.js';
+import { parseRowPage } from '../../application/test-data/RowPage.js';
 import { ValidationError } from '../../shared/errors.js';
 
 export class RowController {
@@ -17,8 +17,10 @@ export class RowController {
             throw new Error('datasetId is required');
         }
         const options = req.query.limit !== undefined ? parseRowPage(req.query) : undefined;
-        const rows = await this.listRows.execute(datasetId, req.params.projectId);
-        res.status(200).json(createSuccessResponse(options ? pageRows(rows, options) : rows));
+        const rows = options
+            ? await this.datasetRowRepository.listPage(req.params.projectId, datasetId, options)
+            : await this.listRows.execute(datasetId, req.params.projectId);
+        res.status(200).json(createSuccessResponse(rows));
     }
     async checkUnique(req: Request, res: Response): Promise<void> {
         const { datasetId, rowId, field, value } = req.body ?? {};

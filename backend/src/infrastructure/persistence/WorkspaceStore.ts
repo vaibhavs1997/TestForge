@@ -1,3 +1,5 @@
+import { queryDatasetRowPage } from './DatasetRowPageQuery.js';
+import type { RowPageOptions } from '../../application/test-data/RowPage.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -156,4 +158,9 @@ export async function updateJsonArray<T>(file: string, fallback: T[], update: (r
   const next = await update(await readJsonFile(file, fallback));
   await writeJsonFile(file, next);
   return next;
+}
+
+export async function readDatasetRowPage(projectId: string, datasetId: string, options: RowPageOptions) {
+  const client = current();
+  return client ? queryDatasetRowPage(client, projectId, datasetId, options) : null;
 }

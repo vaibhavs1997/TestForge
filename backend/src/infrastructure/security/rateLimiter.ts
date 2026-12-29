@@ -1,4 +1,5 @@
 // Rate limiting middleware
+import { AppError } from '../../shared/errors.js';
 import { Request, Response, NextFunction } from 'express';
 
 interface RateLimitConfig {
@@ -28,13 +29,18 @@ export function createRateLimiter(config: Partial<RateLimitConfig> = {}, store: 
     const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
     const now = Date.now();
 
-    const record = await store.increment((mergedConfig.keyPrefix ?? "api") + ":" + clientIp, mergedConfig.windowMs);
+    let record: { count: number; resetTime: number };
+    try {
+      record = await store.increment((mergedConfig.keyPrefix ?? "api") + ":" + clientIp, mergedConfig.windowMs);
+    } catch {
+      return next(new AppError(503, 'Rate limiting is unavailable.'));
+    }
 
     if (record.count > mergedConfig.max) {
       return res.status(429).json({
         success: false,
         message: mergedConfig.message || 'Too many requests, please try again later.',
-        retryAfter: Math.ceil((record.resetTime - now) / 1000),
+        retryAfter: Math.max(1, Math.ceil((record.resetTime - now) / 1000)),
       });
     }
 

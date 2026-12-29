@@ -1,3 +1,4 @@
+import { workerHeartbeatSummary } from './infrastructure/metrics/WorkerHeartbeats.js';
 import { createQualityIntelligenceRoutes } from './interfaces/ai-provider/QualityIntelligenceRoutes.js';
 import { automationRoutes } from './interfaces/automation/AutomationRoutes.js';
 import { qualityRoutes } from './interfaces/ai-provider/QualityRoutes.js';
@@ -63,6 +64,7 @@ import { accountSecurityRoutes } from './interfaces/auth/AccountSecurityRoutes.j
 import { createAuthRoutes } from './interfaces/auth/AuthRoutes.js';
 import { connectMongo, disconnectMongo, isMongoConnected } from './infrastructure/auth/mongoClient.js';
 import { logger } from './infrastructure/logging/Logger.js';
+import { PostgresRateLimitStore } from './infrastructure/security/PostgresRateLimitStore.js';
 import { createRateLimiter } from './infrastructure/security/rateLimiter.js';
 import { parseTrustedProxies } from './infrastructure/security/trustedProxies.js';
 import { metrics } from './infrastructure/metrics/Metrics.js';
@@ -172,15 +174,19 @@ async function bootstrap(): Promise<void> {
   // Local Compose uses production-like artifacts but must not rate-limit its
   // own browser while a page loads several independent workspace resources.
   if (config.nodeEnv !== 'development' && process.env.RATE_LIMIT_ENABLED !== 'false') {
-    app.use('/api', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 100 }));
-    app.use('/api/auth/verify-email', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 20, keyPrefix: 'verify-email' }));
-    app.use('/api/auth/resend-verification', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 5, keyPrefix: 'resend-verification' }));
-    app.use('/api/auth/mfa', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 10, keyPrefix: 'mfa' }));
-    app.use('/api/account/mfa', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 20, keyPrefix: 'mfa-setup' }));
-    app.use('/api/auth/login', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 20, keyPrefix: 'login' }));
-    app.use('/api/auth/forgot-password', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 5, keyPrefix: 'recovery' }));
-    app.use('/api/auth/reset-password', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 10, keyPrefix: 'reset' }));
-    app.use('/api/auth/register', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 10, keyPrefix: 'register' }));
+    const shared = process.env.TESTFORGE_SHARED_RATE_LIMIT === 'true';
+    if (shared && !container.projectDatabase) throw new Error('Shared rate limiting requires PostgreSQL.');
+    const limiterStore = shared ? new PostgresRateLimitStore(container.projectDatabase!) : undefined;
+    await limiterStore?.initialize();
+    app.use('/api', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 100 }, limiterStore));
+    app.use('/api/auth/verify-email', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 20, keyPrefix: 'verify-email' }, limiterStore));
+    app.use('/api/auth/resend-verification', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 5, keyPrefix: 'resend-verification' }, limiterStore));
+    app.use('/api/auth/mfa', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 10, keyPrefix: 'mfa' }, limiterStore));
+    app.use('/api/account/mfa', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 20, keyPrefix: 'mfa-setup' }, limiterStore));
+    app.use('/api/auth/login', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 20, keyPrefix: 'login' }, limiterStore));
+    app.use('/api/auth/forgot-password', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 5, keyPrefix: 'recovery' }, limiterStore));
+    app.use('/api/auth/reset-password', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 10, keyPrefix: 'reset' }, limiterStore));
+    app.use('/api/auth/register', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 10, keyPrefix: 'register' }, limiterStore));
   }
   
   app.use(express.json());
@@ -310,6 +316,13 @@ async function bootstrap(): Promise<void> {
           metrics.setGauge('durable_jobs', counts.rows.find(r => r.status === status)?.count ?? 0, { status });
         }
       }
+    }
+    if (container.projectDatabase && process.env.TESTFORGE_WORKER_HEARTBEATS === 'true') {
+      const summary = await workerHeartbeatSummary(container.projectDatabase);
+      metrics.setGauge('shared_workers_live', summary.workers);
+      metrics.setGauge('shared_worker_active_jobs', summary.active);
+      metrics.setGauge('shared_worker_succeeded_jobs', Number(summary.succeeded));
+      metrics.setGauge('shared_worker_failed_jobs', Number(summary.failed));
     }
     res.setHeader('Content-Type', 'text/plain; version=0.0.4');
     res.send(metrics.getMetrics());

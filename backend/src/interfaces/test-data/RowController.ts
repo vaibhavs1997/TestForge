@@ -27,8 +27,7 @@ export class RowController {
         if (typeof datasetId !== 'string' || !datasetId || typeof rowId !== 'string' || !rowId ||
             typeof field !== 'string' || !field || field.length > 200 ||
             !['string', 'number', 'boolean'].includes(typeof value)) throw new ValidationError('Invalid uniqueness check.');
-        const rows = await this.listRows.execute(datasetId, req.params.projectId);
-        const duplicate = rows.some(row => row.id !== rowId && row.values[field] === value);
+        const duplicate = await this.datasetRowRepository.hasDuplicate(req.params.projectId, datasetId, rowId, field, value);
         res.status(200).json(createSuccessResponse({ duplicate }));
     }
 

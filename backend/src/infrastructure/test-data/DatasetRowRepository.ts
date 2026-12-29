@@ -1,4 +1,4 @@
-import { workspaceDirectories, readJsonArray, updateJsonArray, readDatasetRowPage } from '../persistence/WorkspaceStore.js';
+import { workspaceDirectories, readJsonArray, updateJsonArray, readDatasetRowPage, readDatasetRowDuplicate, writeDatasetRows, changeDatasetRow, removeDatasetRow, claimDatasetRow, findDatasetRow } from '../persistence/WorkspaceStore.js';
 // DatasetRowRepository - File-based repository implementation for Dataset Rows
 import { pageRows, type RowPageOptions } from '../../application/test-data/RowPage.js';
 import { randomUUID } from 'node:crypto';
@@ -27,18 +27,25 @@ export class DatasetRowRepository {
       createdAt: now,
       updatedAt: now,
     };
-    await updateJsonArray<DatasetRowEntity>(filePath, [], current => [...current, newRow]);
+    if (!(await writeDatasetRows(row.projectId, [newRow])))
+      await updateJsonArray<DatasetRowEntity>(filePath, [], current => [...current, newRow]);
     return newRow;
   }
 
   async createMany(projectId: string, datasetId: string, values: Record<string, unknown>[]): Promise<DatasetRowEntity[]> {
     const now = Date.now();
     const rows = values.map(value => ({ id: randomUUID(), projectId, datasetId, values: value, createdAt: now, updatedAt: now }));
-    await updateJsonArray<DatasetRowEntity>(this.getFilePath(projectId), [], current => [...current, ...rows]);
+    if (!(await writeDatasetRows(projectId, rows)))
+      await updateJsonArray<DatasetRowEntity>(this.getFilePath(projectId), [], current => [...current, ...rows]);
     return rows;
   }
 
   async update(id: string, data: Partial<Omit<DatasetRowEntity, 'id' | 'projectId' | 'datasetId' | 'createdAt'>>): Promise<DatasetRowEntity> {
+    const changed = await changeDatasetRow(id, { ...data, updatedAt: Date.now() });
+    if (changed) {
+      if (!changed.row) throw new Error(`Dataset Row with id ${id} not found`);
+      return changed.row;
+    }
     const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const filePath = this.getFilePath(projectId);
@@ -58,6 +65,7 @@ export class DatasetRowRepository {
   }
 
   async delete(id: string): Promise<void> {
+    if (await removeDatasetRow(id)) return;
     const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const filePath = this.getFilePath(projectId);
@@ -71,6 +79,8 @@ export class DatasetRowRepository {
   }
 
   async findById(id: string): Promise<DatasetRowEntity | null> {
+    const found = await findDatasetRow(id);
+    if (found) return found.row;
     const projectIds = await workspaceDirectories(getDataRoot());
     for (const projectId of projectIds) {
       const filePath = this.getFilePath(projectId);
@@ -93,6 +103,13 @@ export class DatasetRowRepository {
     return results;
   }
 
+  async hasDuplicate(projectId: string, datasetId: string, rowId: string, field: string, value: string | number | boolean) {
+    const duplicate = await readDatasetRowDuplicate(projectId, datasetId, rowId, field, value);
+    if (duplicate !== null) return duplicate;
+    const rows = await this.listByProject(projectId);
+    return rows.some(row => row.datasetId === datasetId && row.id !== rowId && row.values[field] === value);
+  }
+
   async listPage(projectId: string, datasetId: string, options: RowPageOptions) {
     const page = await readDatasetRowPage(projectId, datasetId, options);
     if (page) return page;
@@ -106,6 +123,8 @@ export class DatasetRowRepository {
   }
 
   async reserveFirstAvailable(projectId: string, datasetId: string, consumerId: string): Promise<DatasetRowEntity | null> {
+    const claimed = await claimDatasetRow(projectId, datasetId, consumerId);
+    if (claimed) return claimed.row;
     let reserved: DatasetRowEntity | null = null;
     await updateJsonArray<DatasetRowEntity>(this.getFilePath(projectId), [], rows => {
       const index = rows.findIndex(row => row.datasetId === datasetId && !row.reservedBy);

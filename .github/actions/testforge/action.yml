@@ -1,5 +1,5 @@
-name: TestForge suite
-description: Run an approved TestForge suite and produce JUnit XML
+name: Qualyntra suite
+description: Run an approved Qualyntra suite and produce JUnit XML
 inputs:
   project:
     description: Project identifier
@@ -8,7 +8,7 @@ inputs:
     description: Approved suite identifier
     required: true
   url:
-    description: TestForge base URL
+    description: Qualyntra base URL
     required: true
   token:
     description: Project access token

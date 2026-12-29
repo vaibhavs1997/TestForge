@@ -41,12 +41,12 @@ function RouteMetadata() {
   React.useEffect(() => {
     const path = pathname.replace(/\/$/, '') || '/';
     const pages: Record<string, { title: string; description: string }> = {
-      '/': { title: 'TestForge | AI-Powered API Quality Engineering', description: 'Plan, automate and review API tests with TestForge. Connect contracts, test data, execution and quality insights in one workspace.' },
-      '/privacy': { title: 'Privacy Policy | TestForge', description: 'Learn how TestForge handles account and workspace information.' },
-      '/terms': { title: 'Terms & Conditions | TestForge', description: 'Read the terms for using the TestForge workspace.' },
+      '/': { title: 'Qualyntra | AI-Powered API Quality Engineering', description: 'Plan, automate and review API tests with Qualyntra. Connect contracts, test data, execution and quality insights in one workspace.' },
+      '/privacy': { title: 'Privacy Policy | Qualyntra', description: 'Learn how Qualyntra handles account and workspace information.' },
+      '/terms': { title: 'Terms & Conditions | Qualyntra', description: 'Read the terms for using the Qualyntra workspace.' },
     };
     const page = pages[path];
-    document.title = page?.title ?? 'TestForge Workspace';
+    document.title = page?.title ?? 'Qualyntra Workspace';
     const setMeta = (name: string, content: string) => {
       let element = document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`);
       if (!element) {
@@ -56,7 +56,7 @@ function RouteMetadata() {
       }
       element.content = content;
     };
-    setMeta('description', page?.description ?? 'TestForge quality engineering workspace.');
+    setMeta('description', page?.description ?? 'Qualyntra quality engineering workspace.');
     setMeta('robots', page ? 'index, follow' : 'noindex, nofollow');
   }, [pathname]);
   return null;

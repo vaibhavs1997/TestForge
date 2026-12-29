@@ -1,10 +1,10 @@
-# TestForge
+# Qualyntra
 
 AI-powered API validation platform for creating, managing, and testing API endpoints with automated test case generation from acceptance criteria.
 
 ## Project Structure
 
-This monorepo contains the frontend and backend for TestForge.
+This monorepo contains the frontend and backend for Qualyntra.
 
 ```text
 TestForge/
@@ -315,7 +315,7 @@ HTTP Request -> Route -> Controller -> Use Case -> Repository -> Storage
 
 ## Deployment Workflow
 
-TestForge follows a dev -> prod branching model with versioned releases.
+Qualyntra follows a dev -> prod branching model with versioned releases.
 
 | Branch | Purpose | Access |
 |--------|---------|--------|
@@ -340,3 +340,36 @@ See the [website launch checklist](docs/LAUNCH_CHECKLIST.md) for the 20-item rev
 ## Phase 9 AI workbench
 
 See [Phase 9 AI intelligence](docs/PHASE9_AI.md) for workflows, budgets and cloud identity configuration.
+
+## Phase 10 runtime durability
+
+See [Phase 10 shared runtime durability](docs/PHASE10_DURABILITY.md) for the first increment and offline upgrade instructions.
+
+
+### Shared runtime durability
+
+For opt-in PostgreSQL secret storage, execution history and key rotation,
+see [Phase 10 durability](docs/PHASE10_DURABILITY.md). Multi-replica deployment
+remains disabled pending deployment-specific verification.
+
+
+### Phase 11 deployment verification
+
+Run `npm run deployment:preflight --workspace backend -- --single` to check
+the configured shared-storage profile. See
+[Phase 11](docs/PHASE11_DEPLOYMENT_VERIFICATION.md) for scope and limitations.
+
+Phase 11 also includes isolated volume restore rehearsals, disposable
+PostgreSQL recovery drills, workspace benchmarks and topology evidence review.
+Multi-replica deployment remains blocked. See the linked guide for commands
+and verification limits.
+
+
+### Phase 12 operational diagnostics
+
+The admin diagnostics endpoint provides bounded, process-local HTTP incident
+signals. See [Phase 12](docs/PHASE12_OBSERVABILITY.md) for access and limitations.
+
+## Product branding
+
+Qualyntra is the product name. Existing TestForge environment variables, package names, browser storage keys and CLI commands remain supported for deployment compatibility.

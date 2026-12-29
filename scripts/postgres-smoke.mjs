@@ -7,8 +7,20 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { createServer } from 'node:net';
+import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
-import { WorkspaceStore, readJsonArray } from '../backend/dist/infrastructure/persistence/WorkspaceStore.js';
+import { WorkspaceStore, readJsonArray, writeJsonArray } from '../backend/dist/infrastructure/persistence/WorkspaceStore.js';
+import { TestCaseVersionService } from '../backend/dist/application/requirements/TestCaseVersionService.js';
+import { TestCaseHistoryService } from '../backend/dist/application/requirements/TestCaseHistoryService.js';
+import { TestCaseHistoryRepository } from '../backend/dist/infrastructure/test-case-history/TestCaseHistoryRepository.js';
+import { benchmarkWorkspaceWrites } from '../backend/dist/infrastructure/benchmark/WorkspaceWriteBenchmark.js';
+import { deploymentPreflight } from '../backend/dist/infrastructure/readiness/DeploymentPreflight.js';
+import { migrateTestHistory } from '../backend/dist/infrastructure/test-case-history/TestCaseHistoryMigration.js';
+import { migrateSecrets, rotateSecrets } from '../backend/dist/infrastructure/security/SecretStoreMigration.js';
+import { PostgresSecretStore } from '../backend/dist/infrastructure/security/PostgresSecretStore.js';
+import { LocalSecretStore } from '../backend/dist/infrastructure/security/LocalSecretStore.js';
+import { migrateExecutionHistory } from '../backend/dist/infrastructure/execution/ExecutionHistoryMigration.js';
+import { ExecutionHistoryRepository, historyDigest } from '../backend/dist/infrastructure/execution/ExecutionHistoryRepository.js';
 import { InMemoryPluginRepository } from '../backend/dist/infrastructure/plugin/PluginRepository.js';
 import { PromptRepository } from '../backend/dist/infrastructure/prompt/PromptRepository.js';
 import { InMemoryNotificationRepository } from '../backend/dist/infrastructure/notification/NotificationRepository.js';
@@ -24,6 +36,9 @@ import jwt from 'jsonwebtoken';
 import { PostgresConnection } from '../backend/dist/infrastructure/database/PostgresConnection.js';
 import { PostgresProjectRepository } from '../backend/dist/infrastructure/project/PostgresProjectRepository.js';
 import { checkProjectDatabase } from '../backend/dist/infrastructure/project/ProjectMigration.js';
+
+const drill = process.argv.includes('--recovery-drill');
+if (process.argv.slice(2).some(arg => arg !== '--recovery-drill')) throw new Error('Invalid smoke arguments.');
 
 const temp = mkdtempSync(join(tmpdir(), 'forge-pg-'));
 const name = 'testforge-pg-' + randomBytes(6).toString('hex');
@@ -132,6 +147,119 @@ try {
   await store.initialize();
   assert.deepEqual(await store.run(() => readJsonArray(file)), [dataset]);
   assert.equal((await store.run(() => readJsonArray(columns)))[0].datasetId, dataset.id);
+  // Offline history migration validates ownership, rolls back dry runs and preserves revisions.
+  const historySource = 'data/runtime/test-case-versions.json';
+  mkdirSync('data/runtime', { recursive: true });
+  const legacy = new TestCaseVersionService(null);
+  const content = { requirementId: 'history-req', operationId: 'op', scenarioIntent: 'History',
+    payload: {}, assertions: [], mapping: {} };
+  const firstVersion = legacy.recordDesign(project.id, 'history-design', content);
+  const snapshot = legacy.exportProject(project.id);
+  writeFileSync(historySource, JSON.stringify({ cases: snapshot.cases, versions: snapshot.versions, suiteMembership: [] }));
+  await assert.rejects(migrateTestHistory(db, true), /missing or foreign requirements/);
+  assert.equal((await db.query("SELECT to_regclass('testforge.test_history_migration') AS name")).rows[0].name, null);
+  await store.run(() => writeJsonArray(join(process.cwd(), 'data', 'requirements', project.id, 'requirements.json'),
+    [{ id: 'history-req', projectId: project.id, title: 'History requirement' }]));
+  assert.equal((await migrateTestHistory(db, false)).status, 'validated and rolled back');
+  assert.equal((await db.query("SELECT to_regclass('testforge.test_history_migration') AS name")).rows[0].name, null);
+  assert.equal((await migrateTestHistory(db, true)).status, 'applied');
+  assert.equal((await migrateTestHistory(db, true)).status, 'already applied');
+  const history = new TestCaseHistoryService(store, new TestCaseHistoryRepository(), true);
+  const historyStore = new WorkspaceStore(db);
+  await historyStore.initialize();
+  const otherHistory = new TestCaseHistoryService(historyStore, new TestCaseHistoryRepository(), true);
+  assert.equal((await otherHistory.getVersion(project.id, firstVersion.id)).version, 1);
+  await Promise.all([
+    history.recordDesign(project.id, 'history-design', { ...content, assertions: [201] }),
+    otherHistory.recordDesign(project.id, 'history-design', { ...content, assertions: [202] }),
+  ]);
+  assert.equal((await history.coverage(project.id)).testCases, 1);
+  assert.equal((await store.run(() => new TestCaseHistoryRepository().load(project.id), false)).versions.length, 3);
+  await assert.rejects(otherHistory.getVersion(created[0].id, firstVersion.id), /not found/);
+  // Independent processes contend on the same project history lock.
+  const moduleUrl = file => pathToFileURL(join(dist, file)).href;
+  const childCode = `
+    import { PostgresConnection } from ${JSON.stringify(moduleUrl('infrastructure/database/PostgresConnection.js'))};
+    import { WorkspaceStore } from ${JSON.stringify(moduleUrl('infrastructure/persistence/WorkspaceStore.js'))};
+    import { TestCaseHistoryService } from ${JSON.stringify(moduleUrl('application/requirements/TestCaseHistoryService.js'))};
+    import { TestCaseHistoryRepository } from ${JSON.stringify(moduleUrl('infrastructure/test-case-history/TestCaseHistoryRepository.js'))};
+    const db = new PostgresConnection({ enabled: true, databaseUrl: process.env.TESTFORGE_PROJECT_DATABASE_URL,
+      ssl: false, maxPoolSize: 3, connectionTimeoutMs: 3000 });
+    const store = new WorkspaceStore(db);
+    await store.initialize();
+    const history = new TestCaseHistoryService(store, new TestCaseHistoryRepository(), true);
+    await history.recordDesign(process.env.TEST_PROJECT, 'history-design', JSON.parse(process.env.TEST_CONTENT));
+    await db.close();
+  `;
+  const children = [301, 302].map(n => spawn(process.execPath, ['--input-type=module', '-e', childCode], {
+    env: { ...env, TEST_PROJECT: project.id, TEST_CONTENT: JSON.stringify({ ...content, assertions: [n] }) },
+    stdio: 'ignore', windowsHide: true,
+  }));
+  const exits = await Promise.all(children.map(child => once(child, 'exit')));
+  assert.ok(exits.every(([code]) => code === 0));
+  assert.equal((await historyStore.run(() => new TestCaseHistoryRepository().load(project.id), false)).versions.length, 5);
+
+  // A process lost before COMMIT must not leave partial history behind.
+  const crashCode = `
+    import { PostgresConnection } from ${JSON.stringify(moduleUrl('infrastructure/database/PostgresConnection.js'))};
+    const db = new PostgresConnection({ enabled: true, databaseUrl: process.env.TESTFORGE_PROJECT_DATABASE_URL,
+      ssl: false, maxPoolSize: 2, connectionTimeoutMs: 3000 });
+    await db.withTransaction(async client => {
+      await client.query('INSERT INTO testforge.execution_history(project_id,run_id,recorded_at,payload) VALUES ($1,$2,1,$3)',
+        [process.env.TEST_PROJECT, 'crash-run', '{}']);
+      process.stdout.write('inserted');
+      await new Promise(() => { setInterval(() => {}, 1000); });
+    });
+  `;
+  const crashing = spawn(process.execPath, ['--input-type=module', '-e', crashCode], {
+    env: { ...env, TEST_PROJECT: project.id }, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+  let inserted = false;
+  crashing.stdout.on('data', () => { inserted = true; });
+  try { await eventually(() => inserted); }
+  finally {
+    if (crashing.exitCode === null && !crashing.signalCode) {
+      const done = once(crashing, 'exit'); crashing.kill(); await done;
+    }
+  }
+  await eventually(async () => (await db.query(
+    'SELECT run_id FROM testforge.execution_history WHERE project_id=$1 AND run_id=$2', [project.id, 'crash-run'])).rows.length === 0);
+  env.TESTFORGE_SHARED_TEST_HISTORY = 'true';
+  // Verify encrypted migration, rotation, old-key rejection and rollback.
+  process.env.TESTFORGE_SECRET_STORE_KEY = env.TESTFORGE_SECRET_STORE_KEY;
+  await new LocalSecretStore().set({ id: 'smoke-secret', projectId: project.id, value: 'private-value' });
+  assert.equal((await migrateSecrets(db, false, false)).status, 'validated and rolled back');
+  assert.equal((await db.query("SELECT to_regclass('testforge.shared_secrets') AS name")).rows[0].name, null);
+  assert.equal((await migrateSecrets(db, true, false)).status, 'applied');
+  const secrets = new PostgresSecretStore(db);
+  assert.equal(await secrets.get('smoke-secret'), 'private-value');
+  const nextKey = randomBytes(32);
+  assert.equal((await rotateSecrets(db, nextKey, false)).status, 'validated and rolled back');
+  assert.equal(await secrets.get('smoke-secret'), 'private-value');
+  await rotateSecrets(db, nextKey, true);
+  await assert.rejects(secrets.get('smoke-secret'));
+  process.env.TESTFORGE_SECRET_STORE_KEY = env.TESTFORGE_SECRET_STORE_KEY = nextKey.toString('base64');
+  assert.equal(await secrets.get('smoke-secret'), 'private-value');
+  assert.equal((await migrateSecrets(db, true, false)).status, 'already applied');
+
+  const body = { runId: 'original-run', projectId: project.id, recordedAt: 1, evidence: { status: 'Completed' } };
+  mkdirSync('data/execution-history/' + project.id, { recursive: true });
+  writeFileSync('data/execution-history/' + project.id + '/entries.json', JSON.stringify([{ ...body, sha256: historyDigest(body) }]));
+  assert.equal((await migrateExecutionHistory(db, false)).status, 'validated and rolled back');
+  assert.equal((await db.query("SELECT to_regclass('testforge.execution_history') AS name")).rows[0].name, null);
+  assert.equal((await migrateExecutionHistory(db, true)).status, 'applied');
+  assert.equal((await migrateExecutionHistory(db, true)).status, 'already applied');
+  process.env.TESTFORGE_SHARED_EXECUTION_HISTORY = 'true';
+  const executionHistory = new ExecutionHistoryRepository();
+  assert.equal((await historyStore.run(() => executionHistory.page(project.id, 1), false)).items[0].integrityValid, true);
+  await assert.rejects(historyStore.run(async () => {
+    await executionHistory.append({ id: 'rollback-run', projectId: project.id, status: 'Completed',
+      createdAt: 1, completedAt: 2, executionPlanIds: [], stepResults: [], summary: {} });
+    throw new Error('rollback');
+  }));
+  assert.equal((await historyStore.run(() => executionHistory.list(project.id), false)).length, 1);
+  env.TESTFORGE_SHARED_EXECUTION_HISTORY = 'true';
+  env.TESTFORGE_SHARED_SECRETS = 'true';
+  env.TESTFORGE_POSTGRES_AUDIT = 'true';
   const plugins = store.entities('plugins', () => new InMemoryPluginRepository());
   const plugin = id => ({ id, projectId: project.id, enabled: true });
   await Promise.all(created.map(({ id }) => plugins.create(plugin(id))));
@@ -194,6 +322,36 @@ try {
   const cancelled = await jobs.enqueue({ ...input(), idempotencyKey: 'cancelled' });
   await jobs.cancel(cancelled.jobId);
   assert.equal(await jobs.claim('worker', 30000), null);
+  if (drill) {
+    // Kill a real worker process after it has claimed a durable job.
+    const abandoned = await jobs.enqueue({ ...input(), idempotencyKey: 'process-loss', maxAttempts: 2 });
+    const jobCode = `
+      import { PostgresConnection } from ${JSON.stringify(moduleUrl('infrastructure/database/PostgresConnection.js'))};
+      import { PostgresDurableJobRepository } from ${JSON.stringify(moduleUrl('infrastructure/jobs/PostgresDurableJobRepository.js'))};
+      const db = new PostgresConnection({ enabled: true, databaseUrl: process.env.TESTFORGE_PROJECT_DATABASE_URL,
+        ssl: false, maxPoolSize: 2, connectionTimeoutMs: 3000 });
+      const job = await new PostgresDurableJobRepository(db).claim('lost-worker', 2000);
+      if (!job) process.exit(1);
+      process.stdout.write('claimed');
+      setInterval(() => {}, 1000);
+    `;
+    const child = spawn(process.execPath, ['--input-type=module', '-e', jobCode], {
+      env, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+    let claimed = false;
+    child.stdout.on('data', () => { claimed = true; });
+    try { await eventually(() => claimed); }
+    finally {
+      if (child.exitCode === null && !child.signalCode) {
+        const done = once(child, 'exit'); child.kill(); await done;
+      }
+    }
+    let recovered = null;
+    await eventually(async () => { recovered = await jobs.claim('recovery-worker', 30000); return Boolean(recovered); });
+    assert.equal(recovered.jobId, abandoned.jobId);
+    assert.equal(recovered.attempt, 2);
+    await assert.rejects(jobs.acknowledge(abandoned.jobId, 'lost-worker'), /lease/);
+    await jobs.acknowledge(abandoned.jobId, 'recovery-worker');
+  }
   const leases = new PostgresDistributedLeaseRepository(db);
   const acquired = await Promise.all(Array.from({ length: 8 }, (_, i) => leases.acquire('test', 'owner-' + i, 30000)));
   assert.equal(acquired.filter(Boolean).length, 1);
@@ -216,6 +374,50 @@ try {
   await audit.create(event);
   assert.equal((await new PostgresAuditLogRepository(db).findById(event.id)).projectId, project.id);
   await assert.rejects(audit.delete(event.id), /append-only/);
+
+  // Verify the real catalog and runtime privileges without modifying application data.
+  await db.query(readFileSync(join(original, 'docs/ci/phase8-rate-limits.sql'), 'utf8'));
+  const preflightEnv = { ...env, NODE_ENV: 'staging', CORS_ORIGIN: 'https://example.test',
+    TESTFORGE_ALLOW_SINGLE_NODE_JSON: 'true', TESTFORGE_SHARED_TEST_HISTORY: 'true',
+    TESTFORGE_SHARED_SECRETS: 'true', TESTFORGE_SHARED_EXECUTION_HISTORY: 'true',
+    TESTFORGE_POSTGRES_AUDIT: 'true', TESTFORGE_SHARED_RATE_LIMIT: 'true' };
+  if (drill) {
+    const before = (await db.query('SELECT count(*)::int AS count FROM testforge.projects')).rows[0].count;
+    const benchmark = await benchmarkWorkspaceWrites(db, { requests: 3, concurrency: 2, records: 2 });
+    assert.equal(benchmark.writesCommitted, false);
+    assert.equal((await db.query('SELECT count(*)::int AS count FROM testforge.projects')).rows[0].count, before);
+  }
+  const preflight = await deploymentPreflight(preflightEnv, 'single', db);
+  assert.equal(preflight.status, 'ready', JSON.stringify(preflight.checks.filter(c => c.status === 'fail')));
+  assert.equal((await deploymentPreflight(preflightEnv, 'multi', db)).status, 'blocked');
+
+  if (drill) {
+    // Back up and restore only the disposable container created by this script.
+    const dump = execFileSync('docker', ['exec', containerId, 'pg_dump', '-U', 'postgres', '-Fc', 'postgres'],
+      { windowsHide: true, maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+    docker('exec', containerId, 'createdb', '-U', 'postgres', 'restore_drill');
+    execFileSync('docker', ['exec', '-i', containerId, 'pg_restore', '-U', 'postgres', '--no-owner',
+      '--no-privileges', '--exit-on-error', '-d', 'restore_drill'], {
+      input: dump, windowsHide: true, maxBuffer: 16 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    const restoredUrl = new URL(databaseUrl);
+    restoredUrl.pathname = '/restore_drill';
+    const restoredDb = new PostgresConnection({ enabled: true, databaseUrl: restoredUrl.toString(),
+      ssl: false, maxPoolSize: 2, connectionTimeoutMs: 3000 });
+    try {
+      for (const table of ['projects', 'workspace_records', 'workspace_entities', 'durable_jobs',
+        'shared_secrets', 'execution_history', 'audit_events']) {
+        const count = async connection => (await connection.query('SELECT count(*)::text AS count FROM testforge.' + table)).rows[0].count;
+        assert.equal(await count(restoredDb), await count(db));
+      }
+      for (const table of ['workspace_records', 'workspace_entities', 'durable_jobs', 'shared_secrets', 'execution_history']) {
+        const orphaned = await restoredDb.query('SELECT count(*)::int AS count FROM testforge.' + table +
+          ' AS r LEFT JOIN testforge.projects AS p ON p.id=r.project_id WHERE r.project_id IS NOT NULL AND p.id IS NULL');
+        assert.equal(orphaned.rows[0].count, 0);
+      }
+      assert.equal(await new PostgresSecretStore(restoredDb).get('smoke-secret'), 'private-value');
+    } finally { await restoredDb.close(); }
+  }
 
   const origin = 'http://127.0.0.1:' + httpPort;
   const headers = projects => ({ Authorization: 'Bearer ' + jwt.sign({ sub: 'smoke', projects }, env.TESTFORGE_JWT_SECRET) });
@@ -244,7 +446,10 @@ try {
   assert.equal((await fetch(origin + '/ready')).status, 503);
   await db.query('ALTER TABLE testforge.unavailable RENAME TO projects');
   assert.equal((await fetch(origin + '/ready')).status, 200);
-  console.log('PostgreSQL migration, rollback, concurrent writes, ownership, access and readiness passed.');
+  if (drill) console.log(JSON.stringify({ status: 'passed', scope: 'disposable-postgres',
+    topology: 'single-host', checks: ['migration-rollback', 'process-transaction-loss',
+      'job-lease-recovery', 'stale-worker-fencing', 'scheduler-lease-fencing', 'project-isolation', 'database-restore'] }));
+  else console.log('PostgreSQL migration, rollback, concurrent writes, ownership, access and readiness passed.');
 } finally {
   if (worker && worker.exitCode === null && !worker.signalCode) { const done = once(worker, 'exit'); worker.kill(); await done; }
   await stop();

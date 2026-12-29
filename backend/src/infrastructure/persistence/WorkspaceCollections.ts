@@ -9,7 +9,7 @@ export const collections: Record<string, readonly string[]> = {
   'test-data': ['datasets', 'columns', 'profiles', 'rows', 'mappings', 'field-data-rules', 'canonical-field-analysis'],
   analysis: ['analysis'], 'test-strategies': ['strategies'], 'test-designs': ['designs'],
   'execution-plans': ['plans'], executions: ['runs'], 'execution-profiles': ['profiles'],
-  'test-suites': ['suites'], assertions: ['assertions'], schedules: ['schedules'], reports: ['reports'],
+  'test-case-history': ['history'], 'test-suites': ['suites'], assertions: ['assertions'], schedules: ['schedules'], reports: ['reports'],
   'ai-providers': ['providers'], providers: ['providers'],
 };
 

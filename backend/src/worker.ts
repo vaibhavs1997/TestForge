@@ -1,3 +1,6 @@
+import { checkSharedSecrets } from './infrastructure/security/PostgresSecretStore.js';
+import { checkSharedExecutionHistory } from './infrastructure/execution/ExecutionHistoryMigration.js';
+import { checkSharedTestHistory } from './infrastructure/test-case-history/TestCaseHistoryMigration.js';
 import { publishWorkerHeartbeat } from './infrastructure/metrics/WorkerHeartbeats.js';
 import { checkAuditStorage } from './infrastructure/audit/AuditHealth.js';
 import { acquireWorkerStorageLock } from './infrastructure/persistence/RuntimeStorageLock.js';
@@ -11,6 +14,9 @@ import { disconnectMongo } from './infrastructure/auth/mongoClient.js';
 
 async function main() {
   validateConfig();
+  await checkSharedTestHistory(container.projectDatabase);
+  await checkSharedSecrets(container.projectDatabase);
+  await checkSharedExecutionHistory(container.projectDatabase);
   await checkAuditStorage(container.projectDatabase);
   if (executionRole(process.env) !== 'worker' || !container.projectDatabase) {
     throw new Error('Worker requires the worker execution role and PostgreSQL.');

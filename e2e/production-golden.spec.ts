@@ -60,7 +60,7 @@ test('production preview loads and routes its API requests through the built-art
   await expect(page.locator('body')).toBeVisible();
   const health = await page.request.get('/api/auth/config');
   expect(health.ok()).toBeTruthy();
-  await expect(page.getByText('TestForge').first()).toBeVisible();
+  await expect(page.getByText('Qualyntra').first()).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('production-preview.png'), fullPage: true });
   expect(errors).toEqual([]);
 });

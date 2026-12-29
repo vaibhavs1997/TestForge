@@ -169,7 +169,7 @@ export const LandingPage: React.FC = () => {
               </h2>
 
               <p className="mt-4 text-text-secondary">
-                Import your APIs, let TestForge build the strategy, and run validations in minutes.
+                Import your APIs, let Qualyntra build the strategy, and run validations in minutes.
               </p>
 
               <LandingCtaButton />
@@ -194,15 +194,15 @@ export const LandingPage: React.FC = () => {
         <footer className="relative z-10 h-full rounded-3xl border border-border bg-background/50 px-6 py-7 shadow-glass sm:px-7 sm:py-8 lg:col-start-1 lg:row-start-1">
           <div className="mx-auto grid max-w-7xl gap-6 md:grid-cols-2">
             <div>
-              <Link to="/" className="text-xl font-semibold text-text">TestForge</Link>
+              <Link to="/" className="text-xl font-semibold text-text">Qualyntra</Link>
               <p className="mt-3 max-w-xs text-sm leading-6 text-text-secondary">AI-powered API quality engineering for teams building reliable digital experiences.</p>
               <div className="mt-5 inline-flex items-center gap-2 rounded-full border border-border bg-background/60 px-3 py-1.5 text-xs text-text-secondary"><span className="h-2 w-2 rounded-full bg-primary" aria-hidden="true" /> API quality workspace</div>
             </div>
             <div><h3 className="text-sm font-semibold text-text">Product</h3><nav className="mt-4 flex flex-col gap-3 text-sm text-text-secondary"><a href="#features" className="transition-colors hover:text-primary">Features</a><a href="#solutions" className="transition-colors hover:text-primary">Solutions</a><a href="#pricing" className="transition-colors hover:text-primary">Pricing</a></nav></div>
             <div><h3 className="text-sm font-semibold text-text">Resources</h3><nav className="mt-4 flex flex-col gap-3 text-sm text-text-secondary"><a href="#docs" className="transition-colors hover:text-primary">Guide</a><a href="#blog" className="transition-colors hover:text-primary">Insights</a></nav></div>
-            <div><h3 className="text-sm font-semibold text-text">Company</h3><nav className="mt-4 flex flex-col gap-3 text-sm text-text-secondary"><a href="#solutions" className="transition-colors hover:text-primary">About TestForge</a><Link to="/privacy" className="transition-colors hover:text-primary">Privacy Policy</Link><Link to="/terms" className="transition-colors hover:text-primary">Terms &amp; Conditions</Link></nav></div>
+            <div><h3 className="text-sm font-semibold text-text">Company</h3><nav className="mt-4 flex flex-col gap-3 text-sm text-text-secondary"><a href="#solutions" className="transition-colors hover:text-primary">About Qualyntra</a><Link to="/privacy" className="transition-colors hover:text-primary">Privacy Policy</Link><Link to="/terms" className="transition-colors hover:text-primary">Terms &amp; Conditions</Link></nav></div>
           </div>
-          <div className="mx-auto mt-6 flex max-w-7xl flex-col gap-2 border-t border-border pt-5 text-xs text-text-secondary sm:flex-row sm:items-center sm:justify-between"><span>© {new Date().getFullYear()} TestForge. All rights reserved.</span><span>Built for confident releases.</span></div>
+          <div className="mx-auto mt-6 flex max-w-7xl flex-col gap-2 border-t border-border pt-5 text-xs text-text-secondary sm:flex-row sm:items-center sm:justify-between"><span>© {new Date().getFullYear()} Qualyntra. All rights reserved.</span><span>Built for confident releases.</span></div>
           
         </footer>
           </div>

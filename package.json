@@ -22,7 +22,8 @@
     "test:e2e:ui": "playwright test --ui",
     "performance:bundle": "node scripts/check-bundle-size.mjs",
     "benchmark:rows": "npm run build:backend && node scripts/benchmark-row-pages.mjs",
-    "build": "npm run build:backend && npm run build:frontend"
+    "build": "npm run build:backend && npm run build:frontend",
+    "drill:postgres": "npm run build:backend && node scripts/postgres-smoke.mjs --recovery-drill"
   },
   "workspaces": [
     "frontend",

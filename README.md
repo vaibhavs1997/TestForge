@@ -358,3 +358,8 @@ remains disabled pending deployment-specific verification.
 Run `npm run deployment:preflight --workspace backend -- --single` to check
 the configured shared-storage profile. See
 [Phase 11](docs/PHASE11_DEPLOYMENT_VERIFICATION.md) for scope and limitations.
+
+Phase 11 also includes isolated volume restore rehearsals, disposable
+PostgreSQL recovery drills, workspace benchmarks and topology evidence review.
+Multi-replica deployment remains blocked. See the linked guide for commands
+and verification limits.

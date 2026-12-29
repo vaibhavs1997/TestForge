@@ -80,3 +80,9 @@ Azure identity tokens are sent only to explicitly allowlisted resource hosts.
 AWS web identity exchange uses regional STS endpoints. Token exchange and
 inference retain outbound validation. Store identity credentials and workload
 token files on the server. See [Phase 9](PHASE9_AI.md) for configuration.
+
+
+The [Phase 11 restore rehearsal](PHASE11_DEPLOYMENT_VERIFICATION.md) copies
+sensitive volume data into a temporary directory. Run it on a protected
+filesystem. It leaves source backups intact and does not verify PostgreSQL
+or MongoDB restores.

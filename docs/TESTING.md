@@ -80,3 +80,9 @@ The Phase 11 preflight has deterministic tests for missing privileges,
 migration state, invalid keys, unavailable databases and blocked replica
 targets. A live preflight requires the intended runtime configuration and
 a migrated PostgreSQL database.
+
+
+Phase 11 recovery tests cover corrupted backups, foreign ownership,
+rolled-back benchmark writes and topology evidence. Run
+`npm run drill:postgres` with Docker for the disposable PostgreSQL drill.
+The drill exercises process loss on one host.

@@ -13,6 +13,7 @@ import { WorkspaceStore, readJsonArray, writeJsonArray } from '../backend/dist/i
 import { TestCaseVersionService } from '../backend/dist/application/requirements/TestCaseVersionService.js';
 import { TestCaseHistoryService } from '../backend/dist/application/requirements/TestCaseHistoryService.js';
 import { TestCaseHistoryRepository } from '../backend/dist/infrastructure/test-case-history/TestCaseHistoryRepository.js';
+import { benchmarkWorkspaceWrites } from '../backend/dist/infrastructure/benchmark/WorkspaceWriteBenchmark.js';
 import { deploymentPreflight } from '../backend/dist/infrastructure/readiness/DeploymentPreflight.js';
 import { migrateTestHistory } from '../backend/dist/infrastructure/test-case-history/TestCaseHistoryMigration.js';
 import { migrateSecrets, rotateSecrets } from '../backend/dist/infrastructure/security/SecretStoreMigration.js';
@@ -35,6 +36,9 @@ import jwt from 'jsonwebtoken';
 import { PostgresConnection } from '../backend/dist/infrastructure/database/PostgresConnection.js';
 import { PostgresProjectRepository } from '../backend/dist/infrastructure/project/PostgresProjectRepository.js';
 import { checkProjectDatabase } from '../backend/dist/infrastructure/project/ProjectMigration.js';
+
+const drill = process.argv.includes('--recovery-drill');
+if (process.argv.slice(2).some(arg => arg !== '--recovery-drill')) throw new Error('Invalid smoke arguments.');
 
 const temp = mkdtempSync(join(tmpdir(), 'forge-pg-'));
 const name = 'testforge-pg-' + randomBytes(6).toString('hex');
@@ -318,6 +322,36 @@ try {
   const cancelled = await jobs.enqueue({ ...input(), idempotencyKey: 'cancelled' });
   await jobs.cancel(cancelled.jobId);
   assert.equal(await jobs.claim('worker', 30000), null);
+  if (drill) {
+    // Kill a real worker process after it has claimed a durable job.
+    const abandoned = await jobs.enqueue({ ...input(), idempotencyKey: 'process-loss', maxAttempts: 2 });
+    const jobCode = `
+      import { PostgresConnection } from ${JSON.stringify(moduleUrl('infrastructure/database/PostgresConnection.js'))};
+      import { PostgresDurableJobRepository } from ${JSON.stringify(moduleUrl('infrastructure/jobs/PostgresDurableJobRepository.js'))};
+      const db = new PostgresConnection({ enabled: true, databaseUrl: process.env.TESTFORGE_PROJECT_DATABASE_URL,
+        ssl: false, maxPoolSize: 2, connectionTimeoutMs: 3000 });
+      const job = await new PostgresDurableJobRepository(db).claim('lost-worker', 2000);
+      if (!job) process.exit(1);
+      process.stdout.write('claimed');
+      setInterval(() => {}, 1000);
+    `;
+    const child = spawn(process.execPath, ['--input-type=module', '-e', jobCode], {
+      env, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+    let claimed = false;
+    child.stdout.on('data', () => { claimed = true; });
+    try { await eventually(() => claimed); }
+    finally {
+      if (child.exitCode === null && !child.signalCode) {
+        const done = once(child, 'exit'); child.kill(); await done;
+      }
+    }
+    let recovered = null;
+    await eventually(async () => { recovered = await jobs.claim('recovery-worker', 30000); return Boolean(recovered); });
+    assert.equal(recovered.jobId, abandoned.jobId);
+    assert.equal(recovered.attempt, 2);
+    await assert.rejects(jobs.acknowledge(abandoned.jobId, 'lost-worker'), /lease/);
+    await jobs.acknowledge(abandoned.jobId, 'recovery-worker');
+  }
   const leases = new PostgresDistributedLeaseRepository(db);
   const acquired = await Promise.all(Array.from({ length: 8 }, (_, i) => leases.acquire('test', 'owner-' + i, 30000)));
   assert.equal(acquired.filter(Boolean).length, 1);
@@ -347,9 +381,43 @@ try {
     TESTFORGE_ALLOW_SINGLE_NODE_JSON: 'true', TESTFORGE_SHARED_TEST_HISTORY: 'true',
     TESTFORGE_SHARED_SECRETS: 'true', TESTFORGE_SHARED_EXECUTION_HISTORY: 'true',
     TESTFORGE_POSTGRES_AUDIT: 'true', TESTFORGE_SHARED_RATE_LIMIT: 'true' };
+  if (drill) {
+    const before = (await db.query('SELECT count(*)::int AS count FROM testforge.projects')).rows[0].count;
+    const benchmark = await benchmarkWorkspaceWrites(db, { requests: 3, concurrency: 2, records: 2 });
+    assert.equal(benchmark.writesCommitted, false);
+    assert.equal((await db.query('SELECT count(*)::int AS count FROM testforge.projects')).rows[0].count, before);
+  }
   const preflight = await deploymentPreflight(preflightEnv, 'single', db);
   assert.equal(preflight.status, 'ready', JSON.stringify(preflight.checks.filter(c => c.status === 'fail')));
   assert.equal((await deploymentPreflight(preflightEnv, 'multi', db)).status, 'blocked');
+
+  if (drill) {
+    // Back up and restore only the disposable container created by this script.
+    const dump = execFileSync('docker', ['exec', containerId, 'pg_dump', '-U', 'postgres', '-Fc', 'postgres'],
+      { windowsHide: true, maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+    docker('exec', containerId, 'createdb', '-U', 'postgres', 'restore_drill');
+    execFileSync('docker', ['exec', '-i', containerId, 'pg_restore', '-U', 'postgres', '--no-owner',
+      '--no-privileges', '--exit-on-error', '-d', 'restore_drill'], {
+      input: dump, windowsHide: true, maxBuffer: 16 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    const restoredUrl = new URL(databaseUrl);
+    restoredUrl.pathname = '/restore_drill';
+    const restoredDb = new PostgresConnection({ enabled: true, databaseUrl: restoredUrl.toString(),
+      ssl: false, maxPoolSize: 2, connectionTimeoutMs: 3000 });
+    try {
+      for (const table of ['projects', 'workspace_records', 'workspace_entities', 'durable_jobs',
+        'shared_secrets', 'execution_history', 'audit_events']) {
+        const count = async connection => (await connection.query('SELECT count(*)::text AS count FROM testforge.' + table)).rows[0].count;
+        assert.equal(await count(restoredDb), await count(db));
+      }
+      for (const table of ['workspace_records', 'workspace_entities', 'durable_jobs', 'shared_secrets', 'execution_history']) {
+        const orphaned = await restoredDb.query('SELECT count(*)::int AS count FROM testforge.' + table +
+          ' AS r LEFT JOIN testforge.projects AS p ON p.id=r.project_id WHERE r.project_id IS NOT NULL AND p.id IS NULL');
+        assert.equal(orphaned.rows[0].count, 0);
+      }
+      assert.equal(await new PostgresSecretStore(restoredDb).get('smoke-secret'), 'private-value');
+    } finally { await restoredDb.close(); }
+  }
 
   const origin = 'http://127.0.0.1:' + httpPort;
   const headers = projects => ({ Authorization: 'Bearer ' + jwt.sign({ sub: 'smoke', projects }, env.TESTFORGE_JWT_SECRET) });
@@ -378,7 +446,10 @@ try {
   assert.equal((await fetch(origin + '/ready')).status, 503);
   await db.query('ALTER TABLE testforge.unavailable RENAME TO projects');
   assert.equal((await fetch(origin + '/ready')).status, 200);
-  console.log('PostgreSQL migration, rollback, concurrent writes, ownership, access and readiness passed.');
+  if (drill) console.log(JSON.stringify({ status: 'passed', scope: 'disposable-postgres',
+    topology: 'single-host', checks: ['migration-rollback', 'process-transaction-loss',
+      'job-lease-recovery', 'stale-worker-fencing', 'scheduler-lease-fencing', 'project-isolation', 'database-restore'] }));
+  else console.log('PostgreSQL migration, rollback, concurrent writes, ownership, access and readiness passed.');
 } finally {
   if (worker && worker.exitCode === null && !worker.signalCode) { const done = once(worker, 'exit'); worker.kill(); await done; }
   await stop();

@@ -38,3 +38,19 @@ describe('ProjectCardMenu', () => {
     expect(screen.getByRole('menuitem', { name: 'Unarchive' })).toBeInTheDocument();
   });
 });
+
+it('supports keyboard navigation, cancellation and selecting a single action', async () => {
+  const user = userEvent.setup();
+  const archive = vi.fn();
+  const remove = vi.fn();
+  render(<ProjectCardMenu onRename={vi.fn()} onToggleArchive={archive} onDelete={remove} />);
+  const trigger = screen.getByRole('button', { name: 'More options' });
+  await user.click(trigger);
+  await user.keyboard('{End}');
+  expect(screen.getByRole('menuitem', { name: 'Delete' })).toHaveFocus();
+  await user.keyboard('{Escape}');
+  expect(trigger).toHaveFocus();
+  await user.keyboard('{Enter}{ArrowDown}{Enter}');
+  expect(archive).toHaveBeenCalledTimes(1);
+  expect(remove).not.toHaveBeenCalled();
+});

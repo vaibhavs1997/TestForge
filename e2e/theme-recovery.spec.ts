@@ -7,6 +7,7 @@ test('theme preference persists across public and workspace pages', async ({ pag
     if (!localStorage.getItem('theme')) localStorage.setItem('theme', 'light');
   }, jwt.sign({ sub: 'theme-user', projects: '*' }, 'e2e-only-jwt-secret-not-for-production', { expiresIn: '5m' }));
   await page.goto('/projects');
+  await page.getByRole('button', { name: 'User preferences' }).click();
   const theme = page.getByRole('combobox', { name: 'Color theme' });
   await theme.selectOption('dark');
   await expect(page.locator('html')).toHaveClass(/dark/);

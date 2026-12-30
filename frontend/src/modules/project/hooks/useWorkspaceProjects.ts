@@ -4,7 +4,7 @@ import type { ProjectDto } from '../../../types/apiModels';
 import { queryKeys } from '../../../constants';
 import { clearProjectBrowserState } from '../../../utils/sensitiveBrowserState';
 
-export function useWorkspaceProjects() {
+export function useWorkspaceProjects(includeActivity = true) {
   const queryClient = useQueryClient();
   const queryKey = queryKeys.projects;
 
@@ -45,6 +45,7 @@ export function useWorkspaceProjects() {
   });
 
   const activityQuery = useQuery({
+    enabled: includeActivity,
     queryKey: [...queryKey, 'activity'],
     queryFn: () => projectService.getRecentActivity(),
     staleTime: 30_000,

@@ -22,7 +22,7 @@ export const SessionBadge: React.FC = () => {
   };
 
   return (
-    <div className="hidden items-center gap-2 sm:flex">
+    <div className="flex items-center justify-between gap-2">
       <span
         className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs text-text-secondary"
         title="Your account — projects are isolated to your organization"

@@ -1,263 +1,80 @@
-// External libraries
-import React, { useEffect, useState } from 'react';
-import { NavLink, Link, useLocation } from 'react-router-dom';
-
-import {
-  Settings,
-  FolderKanban,
-  LayoutDashboard,
-  FolderOpen,
-  Database,
-  BookOpen,
-  ListChecks,
-  Play,
-  BarChart3,
-  Workflow,
-  History,
-  ScrollText,
-  Bot,
-  ChevronDown,
-  ChevronRight,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Shield,
-} from 'lucide-react';
-import { projectStore } from '../store/projectStore';
+import React, { useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { ChevronDown, HelpCircle, FolderKanban, PanelLeftClose, PanelLeftOpen, Settings } from 'lucide-react';
 import { BrandLogo } from '../components/brand/BrandLogo';
+import { projectModulePath } from '../routes/paths';
+import { destinations, workspace } from './navigation';
 
-// Styles
-
-interface NavItem {
-  key: string;
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
+export type Panel = 'navigation' | 'projects' | 'search' | 'preferences' | 'settings' | 'help';
+interface Props {
+  open: (panel: Panel) => void;
+  projectName: string;
+  mobile?: boolean;
+  close: () => void;
 }
 
-// Primary workflow navigation - 8 items
-const PRIMARY_NAV_ITEMS: NavItem[] = [
-  { key: 'overview', label: 'Get started', icon: LayoutDashboard },
-  { key: 'apis', label: 'APIs', icon: FolderOpen },
-  { key: 'testdata', label: 'Test Data', icon: Database },
-  { key: 'knowledge', label: 'Knowledge', icon: BookOpen },
-  { key: 'requirements', label: 'Requirements', icon: ListChecks },
-  { key: 'execution', label: 'Execution', icon: Play },
-  { key: 'reports', label: 'Reports', icon: BarChart3 },
-];
-
-// Administration section - collapsible
-const ADMIN_NAV_ITEMS: NavItem[] = [
-  { key: 'pipeline', label: 'Pipeline', icon: Workflow },
-  { key: 'versions', label: 'Versions', icon: History },
-  { key: 'audit', label: 'Audit', icon: ScrollText },
-  { key: 'ai-providers', label: 'AI Providers', icon: Bot },
-];
-
-export const Sidebar: React.FC = () => {
-  const location = useLocation();
-  const selectedProjectId = projectStore((state) => state.selectedProjectId);
-
-  // Collapsible section state
-  const [adminOpen, setAdminOpen] = useState(false);
+export function Sidebar({ open, projectName, mobile, close }: Props) {
   const [collapsed, setCollapsed] = useState(false);
-
-  // Project-centric primary navigation (outside project workspace)
-  const primaryNavigationItems = [
-    { to: '/projects', label: 'Projects', icon: FolderKanban },
-    { to: '/settings', label: 'Settings', icon: Settings },
+  const { pathname } = useLocation();
+  const { projectId, page, links } = workspace(pathname);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  React.useEffect(() => setExpanded(null), [pathname]);
+  const items = projectId ? destinations.map(({ label, module, icon }) => ({
+    label, icon, to: projectModulePath(projectId, module), active: label === page?.group,
+  })) : [
+    { label: 'Projects', icon: FolderKanban, to: '/projects', active: pathname === '/projects' },
+    { label: 'Settings', icon: Settings, to: '/settings', active: pathname === '/settings' },
   ];
-
-  // Detect if we are inside a project workspace
-  const projectMatch = location.pathname.match(/^\/projects\/([^/]+)/);
-  const isInsideProject = !!projectMatch;
-  const activeProjectId = projectMatch?.[1] || selectedProjectId;
-
-  // Determine active project tab from URL
-  const projectPathParts = location.pathname.split('/');
-  const activeProjectTab = projectPathParts.length >= 4 ? projectPathParts[3] : 'overview';
-
-  const isActiveRoute = (itemPath: string) => {
-    if (itemPath === '/') {
-      return location.pathname === '/';
-    }
-    return location.pathname.startsWith(itemPath);
-  };
-
-  // Check if any admin item is active (to auto-expand the section)
-  const adminKeys = ADMIN_NAV_ITEMS.map((i) => i.key);
-  const isAdminActive = adminKeys.includes(activeProjectTab);
-
-  // Open automatically when entering an administration route, while still
-  // allowing the user to collapse it afterward without being forced open.
-  useEffect(() => {
-    setAdminOpen(isAdminActive);
-  }, [isAdminActive]);
-
-  const renderNavItem = (item: NavItem) => {
-    const Icon = item.icon;
-    const tabPath = `/projects/${activeProjectId}/${item.key}`;
-    const isActive = activeProjectTab === item.key;
-    return (
-      <NavLink
-        key={item.key}
-        to={tabPath}
-        title={collapsed ? item.label : undefined}
-        aria-label={collapsed ? item.label : undefined}
-        className={() =>
-          `flex items-center gap-3 rounded-lg py-2 text-sm font-medium transition-colors ${collapsed ? 'justify-center px-2' : 'px-3'} ${
-            isActive
-              ? 'bg-selected text-primary'
-              : 'text-text hover:bg-surface-secondary hover:text-heading'
-          }`
-        }
-      >
-        <Icon className="h-4 w-4" aria-hidden />
-        {!collapsed && item.label}
-      </NavLink>
-    );
-  };
-
-  const renderCollapsibleItem = (item: NavItem, indent: boolean = true) => {
-    const Icon = item.icon;
-    const tabPath = `/projects/${activeProjectId}/${item.key}`;
-    const isActive = activeProjectTab === item.key;
-    return (
-      <NavLink
-        key={item.key}
-        to={tabPath}
-        title={collapsed ? item.label : undefined}
-        aria-label={collapsed ? item.label : undefined}
-        className={() =>
-          `flex items-center gap-3 rounded-lg ${collapsed ? 'justify-center px-2' : indent ? 'px-3 pl-9' : 'px-3'} py-2 text-sm font-medium transition-colors ${
-            isActive
-              ? 'bg-selected text-primary'
-              : 'text-text hover:bg-surface-secondary hover:text-heading'
-          }`
-        }
-      >
-        <Icon className="h-4 w-4" aria-hidden />
-        {!collapsed && item.label}
-      </NavLink>
-    );
-  };
-
+  const row = (active = false) => 'flex min-h-10 w-full items-center gap-3 rounded-lg px-3 text-sm font-medium ' +
+    (collapsed ? 'justify-center ' : '') + (active ? 'bg-selected text-primary' : 'hover:bg-surface-secondary');
   return (
-    <aside className={`relative z-40 flex flex-shrink-0 flex-col border-r border-border bg-surface transition-[width] duration-200 ${collapsed ? 'w-16' : 'w-[220px]'}`}>
-      <div className={`relative z-50 flex h-14 shrink-0 items-center border-b border-border ${collapsed ? 'justify-center px-2' : 'justify-between px-7'}`}>
-        {!collapsed && <BrandLogo variant="sidebar" linkTo="/projects" />}
-        {false && (
-          <Link
-            to="/projects"
-            aria-label="Go to projects"
-            className="flex items-center rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
-          >
-            <span className="text-xl font-semibold leading-none tracking-tight text-text">Qualyntra</span>
-          </Link>
-        )}
-        {collapsed && <BrandLogo variant="compact" showLabel={false} linkTo="/projects" />}
-        {false && (
-          <Link
-            to="/projects"
-            aria-label="Go to projects"
-            className="rounded-sm text-sm font-semibold tracking-tight text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
-          >
-            TF
-          </Link>
-        )}
-      </div>
-      <nav className={`flex-1 space-y-1 overflow-y-auto ${collapsed ? 'p-2' : 'p-4'}`} aria-label="Main navigation">
-        {collapsed && <div className='mb-3 flex justify-center'>
-          <button
-            type="button"
-            onClick={() => setCollapsed((current) => !current)}
-            className="flex h-10 w-10 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-background hover:text-text"
-            aria-label={collapsed ? 'Expand navigation sidebar' : 'Collapse navigation sidebar'}
-            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          >
-            {collapsed ? <PanelLeftOpen className="h-5 w-5" aria-hidden /> : <PanelLeftClose className="h-5 w-5" aria-hidden />}
-          </button>
-        </div>}
-        {!isInsideProject && primaryNavigationItems.map((item) => {
-          const Icon = item.icon;
+    <aside className={mobile ? 'flex flex-col gap-4' :
+      'hidden shrink-0 flex-col border-r border-border bg-surface md:flex ' + (collapsed ? 'w-16' : 'w-[220px]')}>
+      {!mobile && <div className="flex h-14 shrink-0 items-center justify-center border-b">
+        <BrandLogo variant={collapsed ? 'compact' : 'sidebar'} showLabel={!collapsed} linkTo="/projects" />
+      </div>}
+      <nav aria-label="Main navigation" className={'flex-1 space-y-1 overflow-y-auto ' + (mobile ? '' : collapsed ? 'p-2' : 'p-3')}>
+        <button className={row() + ' mb-4 border'} onClick={() => open('projects')} title={projectName} aria-label="Switch project">
+          <FolderKanban size={17} className="shrink-0" />
+          {!collapsed && <><span className="flex-1 truncate text-left">{projectName}</span><ChevronDown size={14} /></>}
+        </button>
+        {items.map(({ to, label, icon: Icon, active }) => {
+          const children = links.filter(link => link.sidebar && link.group === label);
+          const show = !collapsed && (expanded === null ? active : expanded === label);
           return (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              title={collapsed ? item.label : undefined}
-              aria-label={collapsed ? item.label : undefined}
-              className={({ isActive }) =>
-                `flex items-center gap-3 rounded-lg py-2 text-sm font-medium transition-colors ${collapsed ? 'justify-center px-2' : 'px-3'} ${
-                  isActiveRoute(item.to)
-                    ? 'bg-selected text-primary'
-                    : 'text-text hover:bg-surface-secondary hover:text-heading'
-                }`
-              }
-            >
-              <Icon className="h-4 w-4" aria-hidden />
-              {!collapsed && item.label}
-            </NavLink>
+            <React.Fragment key={to}>
+              <div className="flex items-center gap-1">
+                <Link to={to} onClick={() => { setExpanded(null); close(); }} title={label} aria-label={label} className={row(active)}
+                  aria-current={pathname === to ? 'page' : active ? 'location' : undefined}>
+                  <Icon size={17} />{!collapsed && label}
+                </Link>
+                {!collapsed && children.length > 0 &&
+                  <button className="rounded-md p-2 text-text-secondary hover:bg-surface-secondary"
+                    aria-expanded={show} aria-label={label + ' sections'} onClick={() => setExpanded(show ? '' : label)}>
+                    <ChevronDown size={14} className={show ? 'rotate-180' : ''} />
+                </button>}
+              </div>
+              {show && children.map(l =>
+                <Link key={l.to} to={l.to} onClick={close} aria-current={pathname === l.to ? 'page' : undefined}
+                  className={'block rounded-lg py-2 pl-10 text-support hover:bg-surface-secondary ' +
+                    (pathname === l.to ? 'font-medium text-primary' : 'text-text-secondary')}>{l.label}</Link>)}
+            </React.Fragment>
           );
         })}
-
-        {isInsideProject && activeProjectId && (
-          <div className="pt-4">
-            <div className="space-y-1">
-              {PRIMARY_NAV_ITEMS.map((item, index) => {
-                if (!collapsed && index === 0) {
-                  return (
-                    <div key={item.key} className='flex items-center gap-1'>
-                      <div className='min-w-0 flex-1'>{renderNavItem(item)}</div>
-                      <button
-                        type='button'
-                        onClick={() => setCollapsed(true)}
-                        className='flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-background hover:text-text'
-                        aria-label='Collapse navigation sidebar'
-                        title='Collapse sidebar'
-                      >
-                        <PanelLeftClose className='h-5 w-5' aria-hidden />
-                      </button>
-                    </div>
-                  );
-                }
-                return renderNavItem(item);
-              })}
-
-              {/* Administration Section - Collapsible */}
-              <div className="pt-3">
-                <button
-                  type="button"
-                  onClick={() => setAdminOpen(!adminOpen)}
-                    className={`flex w-full items-center gap-3 rounded-lg py-2 text-sm font-medium transition-colors ${collapsed ? 'justify-center px-2' : 'px-3'} ${
-                    isAdminActive
-                      ? 'text-text'
-                      : 'text-text hover:bg-surface-secondary hover:text-heading'
-                  }`}
-                  aria-expanded={adminOpen}
-                  aria-label="Toggle administration section"
-                  title={collapsed ? 'Administration' : undefined}
-                >
-                  {adminOpen ? (
-                    <ChevronDown className="h-4 w-4" aria-hidden />
-                  ) : (
-                    <ChevronRight className="h-4 w-4" aria-hidden />
-                  )}
-                  <Shield className="h-4 w-4" aria-hidden />
-                  {!collapsed && 'Administration'}
-                </button>
-                {!collapsed && adminOpen && (
-                  <div className="mt-1 space-y-1">
-                    {ADMIN_NAV_ITEMS.map((item) => renderCollapsibleItem(item))}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
       </nav>
-      <div className={`border-t border-border ${collapsed ? 'p-2 text-center' : 'p-4'}`}>
-        {!collapsed && <p className="text-xs text-text-secondary">Qualyntra v0.1.0</p>}
+      <div className={'border-t ' + (collapsed ? 'p-2' : 'p-3')}>
+        {projectId && <button onClick={() => open('settings')} className={row(page?.group === 'Project settings')}
+          aria-label="Project settings" title="Project settings"><Settings size={17} />{!collapsed && 'Project settings'}</button>}
+        <button onClick={() => open('help')} className={row()} title="Help" aria-label="Help">
+          <HelpCircle size={17} />{!collapsed && 'Help'}
+        </button>
+        {!mobile && <button className={row()} aria-label={collapsed ? 'Expand navigation sidebar' : 'Collapse navigation sidebar'}
+          onClick={() => setCollapsed(!collapsed)}>
+          {collapsed ? <PanelLeftOpen size={17} /> : <><PanelLeftClose size={17} />Collapse</>}
+        </button>}
       </div>
     </aside>
   );
-};
+}
 
 export default Sidebar;

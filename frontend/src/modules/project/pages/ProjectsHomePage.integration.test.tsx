@@ -62,7 +62,7 @@ describe('ProjectsHomePage integration', () => {
       </MemoryRouter>,
     );
 
-    await user.click(screen.getByRole('button', { name: 'Create Project' }));
+    await user.click(screen.getByRole('button', { name: 'Create New Project' }));
 
     await user.type(screen.getByLabelText(/project name/i), 'Alpha');
     await user.type(screen.getByLabelText(/description/i), 'Primary workspace');

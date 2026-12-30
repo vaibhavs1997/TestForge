@@ -1,5 +1,5 @@
 import React from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2, ChevronRight, Clock3, KeyRound, Play, XCircle } from 'lucide-react';
 import { Badge } from '../../../components/ui/Badge';
@@ -55,6 +55,7 @@ const ExecutionPageContent: React.FC<{ projectId: string; navigate: ReturnType<t
   const { generateReportAsync } = useReports(projectId);
   const { environments = [], isLoading: environmentsLoading, refetch: refetchEnvironments, updateAsync: updateEnvironment } = useEnvironments(projectId);
   const [selectedSuiteId, setSelectedSuiteId] = React.useState('');
+  const overviewRunId = useLocation().state?.overviewRunId;
   const [selectedRun, setSelectedRun] = React.useState<ExecutionRun | null>(null);
   const [search, setSearch] = React.useState('');
   const [launchError, setLaunchError] = React.useState<string | null>(null);
@@ -152,9 +153,9 @@ const ExecutionPageContent: React.FC<{ projectId: string; navigate: ReturnType<t
   React.useEffect(() => {
     const currentRun = selectedRun ? runs.find((run) => run.id === selectedRun.id) : undefined;
     const latestRun = [...runs].sort((a, b) => b.createdAt - a.createdAt)[0] ?? null;
-    const nextSelectedRun = currentRun ?? latestRun;
+    const nextSelectedRun = currentRun ?? runs.find(run => run.id === overviewRunId) ?? latestRun;
     if (nextSelectedRun !== selectedRun) setSelectedRun(nextSelectedRun);
-  }, [runs, selectedRun]);
+  }, [runs, selectedRun, overviewRunId]);
 
   const filteredRuns = React.useMemo(() => {
     const term = search.trim().toLowerCase();

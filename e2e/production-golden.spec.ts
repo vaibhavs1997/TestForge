@@ -307,6 +307,12 @@ test('authenticated browser runs a suite and opens project reports', async ({ pa
   const report = await unwrap(await reportResponse);
   expect(report.executionRunId).toBe(run.id);
   await expect(page).toHaveURL(new RegExp('/reports/' + report.id + '$'));
+  await page.goto(path + '/overview');
+  const recent = page.getByRole('region', { name: 'Recent runs' });
+  await expect(recent).toBeVisible();
+  await expect(page.locator('details').filter({ hasText: 'Project setup' })).not.toHaveAttribute('open', '');
+  await recent.getByRole('link', { name: /Open report/ }).first().click();
+  await expect(page).toHaveURL(new RegExp('/reports/' + report.id + '$'));
   expect(errors).toEqual([]);
 });
 
@@ -535,4 +541,37 @@ test('workspace navigation preserves project scope, keyboard access and mobile s
   await page.getByRole('button', { name: 'User preferences' }).click();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'User preferences' })).toBeFocused();
+});
+
+test('project directory, first-run setup and archive recovery', async ({ page, request }) => {
+  const name = 'Onboarding ' + Date.now();
+  const project = await unwrap(await request.post(api + '/projects', { headers: headers('*'), data: { name } }));
+  await page.addInitScript(value => sessionStorage.setItem('testforge_jwt', value), token([project.id]));
+  const base = '/projects/' + project.id;
+  await page.goto('/projects');
+  const directory = page.getByRole('region', { name: 'Project directory' });
+  await directory.getByRole('button', { name: 'Favorite ' + name }).click();
+  await page.reload();
+  await directory.getByRole('button', { name: /Favorites/ }).click();
+  await directory.getByRole('button', { name: 'Grid view' }).click();
+  await directory.getByRole('button', { name: 'Open project ' + name }).click();
+  await expect(page).toHaveURL(new RegExp(base + '/overview$'));
+  await expect(page.getByRole('button', { name: 'Open APIs' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Download example contract' })).toHaveAttribute('download');
+  await page.getByRole('link', { name: /Configure an environment/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Manage environments' })).toBeVisible();
+  await page.goto('/projects');
+  await directory.getByRole('searchbox').fill(name);
+  await directory.getByRole('button', { name: 'More options' }).first().click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect(directory.getByRole('button', { name: 'Open project ' + name })).toBeVisible();
+  await directory.getByRole('button', { name: 'More options' }).first().click();
+  await page.getByRole('menuitem', { name: 'Archive' }).click();
+  await page.getByRole('button', { name: 'Archive', exact: true }).click();
+  await directory.getByRole('button', { name: /Archived/ }).click();
+  await directory.getByRole('button', { name: 'Restore' }).click();
+  await page.getByRole('button', { name: 'Unarchive', exact: true }).click();
+  await directory.getByRole('button', { name: /All/ }).first().click();
+  await expect(directory.getByRole('button', { name: 'Open project ' + name })).toBeVisible();
 });

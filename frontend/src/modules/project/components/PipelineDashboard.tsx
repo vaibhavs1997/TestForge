@@ -1,9 +1,10 @@
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/Card';
+import { Link, useNavigate } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowRight, Check, ChevronRight, Download } from 'lucide-react';
+import { PageHeader } from '../../../components/layout/PageHeader';
 import { Button } from '../../../components/ui/Button';
-import { Badge } from '../../../components/ui/Badge';
+import { ErrorAlert } from '../../../components/shared/ErrorAlert';
 import { useServices, useApiOperations } from '../../api/hooks';
 import { useEnvironments } from '../../environment/hooks/useEnvironments';
 import { useRequirements } from '../../requirements/hooks';
@@ -12,274 +13,133 @@ import { useReports } from '../../report/hooks';
 import { useKnowledgeFlows } from '../../knowledge/hooks';
 import { datasetService } from '../../test-data/services/datasetService';
 import { projectModulePath } from '../../../routes/paths';
-import {
-  FolderOpen,
-  Database,
-  BookOpen,
-  ListChecks,
-  Play,
-  BarChart3,
-  CheckCircle2,
-  Circle,
-  ChevronDown,
-  ChevronUp,
-  Workflow,
-} from 'lucide-react';
+import { nextAction } from '../utils/overview';
+import { RunOverview } from './RunOverview';
 
-interface PipelineDashboardProps {
-  projectId: string;
-}
-
-type StepKey = 'apis' | 'testdata' | 'knowledge' | 'requirements' | 'execution' | 'reports';
-
-interface GoldenStep {
-  key: StepKey;
-  label: string;
-  description: string;
-  icon: React.ComponentType<{ className?: string }>;
-  done: boolean;
-  detail: string;
-  path: string;
-  actionLabel: string;
-}
-
-const formatAgo = (timestamp: number | null | undefined): string => {
-  if (!timestamp) return '—';
-  const seconds = Math.floor((Date.now() - timestamp) / 1000);
-  if (seconds < 60) return 'Just now';
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  return `${Math.floor(hours / 24)}d ago`;
-};
-
-export const PipelineDashboard: React.FC<PipelineDashboardProps> = ({ projectId }) => {
+export function PipelineDashboard({ projectId }: { projectId: string }) {
   const navigate = useNavigate();
-  const [showFullPipeline, setShowFullPipeline] = React.useState(false);
-
-  const { services } = useServices(projectId);
-  const serviceIds = React.useMemo(() => services.map((s) => s.id), [services]);
-  const { operations } = useApiOperations(projectId, serviceIds);
-  const { environments } = useEnvironments(projectId);
-  const { activeRequirements, suggested, approved } = useRequirements(projectId);
-  const { runs } = useExecution(projectId);
-  const { reports } = useReports(projectId);
-  const { flows } = useKnowledgeFlows(projectId);
-  const { data: datasets = [] } = useQuery({
+  const client = useQueryClient();
+  const services = useServices(projectId);
+  const ids = React.useMemo(() => services.services.map(s => s.id), [services.services]);
+  const operations = useApiOperations(projectId, ids);
+  const environments = useEnvironments(projectId);
+  const requirements = useRequirements(projectId);
+  const execution = useExecution(projectId);
+  const results = useReports(projectId);
+  const knowledge = useKnowledgeFlows(projectId);
+  const datasets = useQuery({
     queryKey: ['project-datasets', projectId],
     queryFn: () => datasetService.listDatasets(projectId),
     enabled: !!projectId,
     staleTime: 30_000,
   });
 
-  const opCount = operations?.length ?? 0;
-  const sharedOperationCount = opCount;
-  const displayedOperationCount = sharedOperationCount;
-  const hasApis = displayedOperationCount > 0;
-  const apiImportIsSyncing = false;
-  const hasEnv = environments.length > 0;
-  const hasTestData = datasets.length > 0;
-  const hasKnowledge = flows.length > 0;
-  const hasRequirements = activeRequirements.length > 0;
-  const hasRuns = runs.length > 0;
-  const hasReports = reports.length > 0;
-
-  const latestRun = runs.length > 0 ? [...runs].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0] : null;
-  const latestReport = reports.length > 0 ? [...reports].sort((a, b) => (b.generatedAt || 0) - (a.generatedAt || 0))[0] : null;
-
-  const steps: GoldenStep[] = React.useMemo(
-    () => [
-      {
-        key: 'apis',
-        label: 'Import API contract',
-        description: 'OpenAPI, Postman, or Swagger — we map tests to your endpoints.',
-        icon: FolderOpen,
-        done: hasApis,
-        detail: hasApis
-          ? apiImportIsSyncing
-            ? `${displayedOperationCount} operation(s) imported locally — syncing to the project workspace`
-            : `${services.length} service(s), ${displayedOperationCount} operation(s)${hasEnv ? ` · ${environments.length} environment(s)` : ''}`
-          : 'No API imported yet',
-        path: projectModulePath(projectId, 'apis'),
-        actionLabel: hasApis ? 'Manage APIs' : 'Import APIs',
-      },
-      {
-        key: 'testdata',
-        label: 'Test Data',
-        description: 'Manage datasets and execution values for your API scenarios.',
-        icon: Database,
-        done: hasTestData,
-        detail: hasTestData ? `${datasets.length} dataset(s)` : 'No test data configured',
-        path: projectModulePath(projectId, 'testdata'),
-        actionLabel: hasTestData ? 'Manage test data' : 'Add test data',
-      },
-      {
-        key: 'knowledge',
-        label: 'Knowledge',
-        description: 'Capture project flows and context used for mapping and execution.',
-        icon: BookOpen,
-        done: hasKnowledge,
-        detail: hasKnowledge ? `${flows.length} knowledge flow(s)` : 'No knowledge captured',
-        path: projectModulePath(projectId, 'knowledge'),
-        actionLabel: hasKnowledge ? 'Manage knowledge' : 'Add knowledge',
-      },
-      {
-        key: 'requirements',
-        label: 'Capture requirements & test cases',
-        description: 'Paste acceptance criteria, import from Jira, generate and curate cases.',
-        icon: ListChecks,
-        done: hasRequirements,
-        detail: hasRequirements
-          ? `${activeRequirements.length} requirement(s) · ${suggested.length} suggested`
-          : 'No requirements yet',
-        path: projectModulePath(projectId, 'requirements'),
-        actionLabel: hasRequirements ? 'Open requirements' : 'Add requirement',
-      },
-      {
-        key: 'execution',
-        label: 'Run tests',
-        description: 'Execute ready plans from your requirements.',
-        icon: Play,
-        done: hasRuns,
-        detail: latestRun
-          ? `Last run ${latestRun.status} · ${formatAgo(latestRun.updatedAt)}`
-          : 'No runs yet',
-        path: projectModulePath(projectId, 'execution'),
-        actionLabel: hasRuns ? 'View runs' : 'Run tests',
-      },
-      {
-        key: 'reports',
-        label: 'Review report',
-        description: 'Share results — export or post to Jira when linked.',
-        icon: BarChart3,
-        done: hasReports,
-        detail: latestReport
-          ? `${latestReport.overallStatus} · ${formatAgo(latestReport.generatedAt)}`
-          : 'No reports yet',
-        path: latestReport
-          ? projectModulePath(projectId, 'reports', latestReport.id)
-          : projectModulePath(projectId, 'reports'),
-        actionLabel: hasReports ? 'Open latest report' : 'View reports',
-      },
-    ],
-    [
-      projectId,
-      hasApis,
-      services.length,
-      displayedOperationCount,
-      apiImportIsSyncing,
-      hasEnv,
-      environments.length,
-      hasTestData,
-      datasets.length,
-      hasKnowledge,
-      flows.length,
-      hasRequirements,
-      activeRequirements.length,
-      suggested.length,
-      hasRuns,
-      hasReports,
-      latestRun,
-      latestReport,
-    ],
+  const sources = [services, operations, environments, requirements, execution, results];
+  const loading = sources.some(source => source.isLoading);
+  const error = sources.some(source => source.isError);
+  const runs = [...execution.runs].sort((a, b) => b.createdAt - a.createdAt);
+  const reports = [...results.reports].sort((a, b) => b.generatedAt - a.generatedAt);
+  const latest = runs[0];
+  const latestReport = latest && reports.find(r => r.executionRunId === latest.id);
+  const pending = requirements.suggested.length;
+  const action = nextAction(latest, pending, latestReport?.id);
+  const count = operations.operations?.length ?? 0;
+  const approved = requirements.approved.length;
+  const hasTests = requirements.activeRequirements.length > 0;
+  const steps = [
+    { title: 'Import an API contract', detail: count ? count + (count === 1 ? ' operation available' : ' operations available') :
+      'Choose Import API in the API workspace to load an OpenAPI, Swagger or Postman file.',
+      done: count > 0, path: projectModulePath(projectId, 'apis'), label: 'Open APIs' },
+    { title: 'Configure an environment', detail: environments.environments.length ?
+      environments.environments.length + ' configured' : 'Set the base URL of an environment you are authorized to test.',
+      done: environments.environments.length > 0, path: projectModulePath(projectId, 'apis'),
+      state: { openEnvironmentManager: true }, label: 'Set up environment' },
+    { title: 'Prepare and approve tests', detail: approved ? approved + ' approved' :
+      hasTests ? 'Review the requirements and approve the tests you want to run.' : 'Add acceptance criteria or import requirements from Jira.',
+      done: approved > 0, path: projectModulePath(projectId, 'requirements'), label: hasTests ? 'Review tests' : 'Add requirements' },
+    { title: 'Run your tests', detail: latest ? 'Latest run: ' + latest.status : 'Choose the suite and verify the environment before starting.',
+      done: !!latest, path: projectModulePath(projectId, 'execution'), label: 'Go to runs' },
+    { title: 'Review results', detail: reports.length ? 'Open the latest generated report.' : 'Generate a report from a completed run.',
+      done: !!reports.length, path: projectModulePath(projectId, 'reports', reports[0]?.id), label: 'Go to reports' },
+  ];
+  const next = steps.find(step => !step.done);
+  const completed = steps.filter(step => step.done).length;
+  const checklist = (
+    <ol className="divide-y">
+      {steps.map((step, index) => (
+        <li key={step.title}>
+          {!latest && next === step ? (
+            <div className="flex flex-wrap items-center gap-3 bg-selected/50 px-4 py-5 sm:px-6">
+              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-on-primary">{index + 1}</span>
+              <div className="min-w-0 flex-1 basis-48">
+                <h3>{step.title}</h3>
+                <p className="text-support text-text-secondary">{step.detail}</p>
+                {!count && <a className="mt-2 inline-flex items-center gap-2 text-support text-primary hover:underline"
+                  href="/example-inventory.yaml" download><Download size={15} />Download example contract</a>}
+              </div>
+              <Button onClick={() => navigate(step.path, { state: step.state })}>{step.label}<ArrowRight size={16} className="ml-2" /></Button>
+            </div>
+          ) : (
+            <Link to={step.path} state={step.state} className="flex items-center gap-3 px-4 py-4 hover:bg-surface-secondary sm:px-6">
+              <span className={'flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-support font-medium ' +
+                (step.done ? 'bg-selected text-primary' : 'bg-background text-text-secondary')}>
+                {step.done ? <><Check size={16} /><span className="sr-only">Complete</span></> : index + 1}
+              </span>
+              <span className="flex-1">
+                <span className="block font-medium text-heading">{step.title}</span>
+                <span className="text-support text-text-secondary">{step.detail}</span>
+              </span>
+              <ChevronRight size={16} className="shrink-0 text-text-secondary" />
+            </Link>
+          )}
+        </li>
+      ))}
+    </ol>
   );
-
-  const requiredSteps = steps.filter(step => step.key !== 'testdata' && step.key !== 'knowledge');
-  const optionalSteps = steps.filter(step => step.key === 'testdata' || step.key === 'knowledge');
-  const nextStep = requiredSteps.find(step => !step.done) ?? requiredSteps[requiredSteps.length - 1];
-  const completedCount = requiredSteps.filter(step => step.done).length;
-  const progressPercent = Math.round((completedCount / requiredSteps.length) * 100);
+  const resources = [
+    { label: 'Test data', module: 'testdata', query: datasets, count: datasets.data?.length, unit: 'datasets' },
+    { label: 'Knowledge', module: 'knowledge', query: knowledge, count: knowledge.flows.length, unit: 'flows' },
+  ] as const;
 
   return (
-    <div className="w-full px-4 py-8 lg:px-8">
-      {!hasApis && <div className="mb-6 rounded-xl border border-border bg-surface p-4">
-        <h2 className="font-semibold text-text">Start with an API contract</h2>
-        <p className="mt-1 text-sm text-text-secondary">Import your contract or download an example to explore the workflow. Configure an authorized environment before running tests.</p>
-        <a href="/example-inventory.yaml" download className="mt-2 inline-block text-sm text-primary underline">Download example contract</a>
-      </div>}
-      <div className="mb-4 flex items-center justify-between">
-        <span className="text-sm font-medium text-text">Progress</span>
-        <span className="text-sm text-text-secondary">
-          {completedCount} of {requiredSteps.length} · {progressPercent}%
-        </span>
-      </div>
-      <div className="mb-8 h-2 w-full overflow-hidden rounded-full bg-border">
-        <div
-          className="h-full rounded-full bg-primary transition-all"
-          style={{ width: `${progressPercent}%` }}
-        />
-      </div>
-
-      <div className="space-y-3">
-        {[...requiredSteps, ...optionalSteps].map((step, index) => {
-          const Icon = step.icon;
-          return (
-            <Card
-              key={step.key}
-              className={`transition-colors ${step.key === nextStep.key && !step.done ? 'border-primary/40' : ''}`}
-            >
-              <CardContent className="flex flex-col gap-4 py-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-start gap-4">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface">
-                    {step.done ? (
-                      <CheckCircle2 className="h-5 w-5 text-green-600" />
-                    ) : (
-                      <Circle className="h-5 w-5 text-text-secondary" />
-                    )}
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-medium text-text-secondary">{index < requiredSteps.length ? `Step ${index + 1}` : 'Optional'}</span>
-                      <Icon className="h-4 w-4 text-text-secondary" />
-                    </div>
-                    <p className="font-semibold text-text">{step.label}</p>
-                    <p className="text-sm text-text-secondary">{step.detail}</p>
-                  </div>
-                </div>
-                <Button variant={step.key === nextStep.key && !step.done ? "default" : "outline"} size="sm" onClick={() => navigate(step.path)}>
-                  {step.actionLabel}
-                </Button>
-              </CardContent>
-            </Card>
-          );
-        })}
-      </div>
-
-      {false && <Card className="mt-8">
-        <CardHeader className="pb-2">
-          <button
-            type="button"
-            className="flex w-full items-center justify-between text-left"
-            onClick={() => setShowFullPipeline((v) => !v)}
-          >
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Workflow className="h-4 w-4" />
-              Full pipeline &amp; administration
-            </CardTitle>
-            {showFullPipeline ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-          </button>
-        </CardHeader>
-        {showFullPipeline && (
-          <CardContent className="space-y-3 text-sm text-text-secondary">
-            <p>
-              Analysis, knowledge flows, suites, readiness, and strategy tools live in the sidebar under{' '}
-              <strong className="text-text">Administration</strong> and inside{' '}
-              <strong className="text-text">Requirements → More</strong> when you need them.
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <Badge variant="outline">{approved.length} approved requirements</Badge>
-              <Badge variant="outline">{runs.length} execution runs</Badge>
-              <Badge variant="outline">{reports.length} reports</Badge>
+    <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:p-8">
+      <PageHeader title="Overview" description={!latest && !loading && !error ? 'Follow the steps below to get your first test report. You can return to any step.' : undefined} />
+      {error ? <ErrorAlert title="Could not load the full overview" message="Retry to refresh project progress. You can still open each workspace from the sidebar."
+        onRetry={() => void client.refetchQueries({ type: 'active', predicate: q => q.state.status === 'error' && q.queryKey.includes(projectId) })} />
+        : loading ? <p role="status">Loading project progress…</p> :
+        <div className="space-y-6">
+          {latest && <section className="flex flex-wrap items-center justify-between gap-4 rounded-lg border bg-surface p-5 sm:p-6">
+            <div>
+              <p className="mb-1 text-support font-medium text-primary">Next action</p>
+              <h2>{action.title}</h2>
             </div>
-            <Button variant="outline" size="sm" onClick={() => navigate(projectModulePath(projectId, 'pipeline'))}>
-              Open pipeline view
-            </Button>
-          </CardContent>
-        )}
-      </Card>}
+            <Button onClick={() => navigate(projectModulePath(projectId, action.module,
+              'reportId' in action ? action.reportId : undefined))}>{action.label}<ArrowRight size={16} className="ml-2" /></Button>
+          </section>}
+          {latest && <RunOverview projectId={projectId} runs={runs} reports={reports} requirements={requirements.activeRequirements} pending={pending} />}
+          <details key={latest ? 'active' : 'new'} open={!latest} className="rounded-lg border bg-surface">
+            <summary className="cursor-pointer p-5 font-medium text-heading">
+              Project setup <span className="ml-2 text-support font-normal text-text-secondary">{completed} of {steps.length} complete</span>
+              <span className="mt-3 flex gap-1" role="progressbar" aria-label="Project setup progress"
+                aria-valuemin={0} aria-valuenow={completed} aria-valuemax={steps.length}>
+                {steps.map((step, i) => <span key={step.title} className={'h-1.5 flex-1 rounded-full ' + (i < completed ? 'bg-primary' : 'bg-border')} />)}
+              </span>
+            </summary>
+            {checklist}
+            {latest && !count && <a href="/example-inventory.yaml" download className="inline-block px-6 pb-4 text-primary hover:underline">Download example contract</a>}
+          </details>
+          <section aria-label="Optional resources" className="grid gap-3 sm:grid-cols-2">
+            {resources.map(({ label, module, query, count: total, unit }) => (
+              <Link key={module} to={projectModulePath(projectId, module)} className="flex items-center gap-3 rounded-lg border bg-surface p-4 hover:border-primary">
+                <span className="flex-1 font-medium">{label}</span>
+                <span className="text-support text-text-secondary">{query.isError ? 'Count unavailable' : query.isLoading ? 'Loading…' : total + ' ' + (total === 1 ? unit.slice(0, -1) : unit)}</span>
+                <ChevronRight size={16} />
+              </Link>
+            ))}
+          </section>
+        </div>}
     </div>
   );
-};
+}
 
 export default PipelineDashboard;

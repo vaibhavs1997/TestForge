@@ -48,7 +48,7 @@ export function DataTable<T extends Record<string, unknown>>({
               {columns.map((col) => (
                 <th
                   key={col.key}
-                  className={cn('px-4 py-3 text-left text-xs font-medium text-text-secondary uppercase tracking-wider', col.className)}
+                  className={cn('px-4 py-3 text-left text-support font-medium text-text-secondary', col.className)}
                 >
                   {col.header}
                 </th>
@@ -96,7 +96,7 @@ export function DataTable<T extends Record<string, unknown>>({
             {columns.map((col) => (
               <th
                 key={col.key}
-                className={cn('px-4 py-3 text-left text-xs font-medium text-text-secondary uppercase tracking-wider', col.className)}
+                className={cn('px-4 py-3 text-left text-support font-medium text-text-secondary', col.className)}
               >
                 {col.header}
               </th>
@@ -105,7 +105,7 @@ export function DataTable<T extends Record<string, unknown>>({
         </thead>
         <tbody className="divide-y divide-border">
           {data.map((row, i) => (
-            <tr key={i} className="hover:bg-surface/50 transition-colors">
+            <tr key={i} className="hover:bg-surface-secondary transition-colors">
               {columns.map((col) => (
                 <td key={col.key} className={cn('px-4 py-3 text-text', col.className)}>
                   {col.render ? col.render(row) : String(row[col.key] ?? '')}

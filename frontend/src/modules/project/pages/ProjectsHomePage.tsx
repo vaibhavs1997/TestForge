@@ -200,7 +200,7 @@ export const ProjectsHomePage: React.FC<ProjectsHomePageProps> = () => {
 
   if (isLoading) {
     return (
-      <div className="w-full px-4 py-8 lg:px-8">
+      <div className="w-full px-4 py-8 sm:px-6 lg:px-8">
         <h1 className="text-3xl font-bold text-text">Select a Project</h1>
         <p className="mt-2 text-sm text-text-secondary">Loading projects…</p>
       </div>
@@ -209,7 +209,7 @@ export const ProjectsHomePage: React.FC<ProjectsHomePageProps> = () => {
 
   if (isError) {
     return (
-      <div className="w-full px-4 py-8 lg:px-8">
+      <div className="w-full px-4 py-8 sm:px-6 lg:px-8">
         <ErrorAlert
           title="Failed to load projects"
           message={error?.message ?? 'Could not reach the API.'}
@@ -220,7 +220,7 @@ export const ProjectsHomePage: React.FC<ProjectsHomePageProps> = () => {
   }
 
   return (
-    <div className="w-full px-4 py-8 lg:px-8">
+    <div className="w-full px-4 py-8 sm:px-6 lg:px-8">
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <SearchBar value={search} onChange={setSearch} placeholder="Search projects..." className="sm:w-96" />
         <Button onClick={() => setCreateModalOpen(true)}>
@@ -229,7 +229,7 @@ export const ProjectsHomePage: React.FC<ProjectsHomePageProps> = () => {
         </Button>
       </div>
 
-      <section className="theme-glass-card mb-8 rounded-2xl border border-border bg-surface/40 p-6">
+      <section className="theme-glass-card mb-8 rounded-2xl border border-border bg-surface p-6">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-semibold text-text">Recent Projects</h2>
           {showViewAllProjects && !search.trim() && (

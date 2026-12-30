@@ -177,7 +177,7 @@ export const NotificationBell: React.FC = () => {
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium text-text">{item.title}</p>
                   <p className="mt-0.5 line-clamp-2 text-xs text-text-secondary">{item.message}</p>
-                  <p className="mt-1 text-[10px] text-text-secondary">{formatTime(item.timestamp)}</p>
+                  <p className="mt-1 text-xs text-text-secondary">{formatTime(item.timestamp)}</p>
                 </div>
               </Link>
             );
@@ -185,7 +185,7 @@ export const NotificationBell: React.FC = () => {
         </div>
 
         <div className="border-t border-border px-4 py-2 text-center">
-          <span className="text-[10px] text-text-secondary">Live updates when new activity arrives</span>
+          <span className="text-xs text-text-secondary">Live updates when new activity arrives</span>
         </div>
       </div>,
       document.body,
@@ -208,7 +208,7 @@ export const NotificationBell: React.FC = () => {
         >
           <Bell className="h-5 w-5" />
           {unreadCount > 0 && (
-            <span className="absolute right-1 top-1 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-white">
+            <span className="absolute right-1 top-1 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-primary px-1 text-xs font-bold text-white">
               {unreadCount > 9 ? '9+' : unreadCount}
             </span>
           )}

@@ -274,10 +274,10 @@ export const RowEditor: React.FC<RowEditorProps> = ({
                     <th key={col.name} className='px-3 py-3 text-left'>
                       <div className='flex items-center gap-1'>
                         <span className='text-xs font-medium text-text'>{col.displayName}</span>
-                        {col.required && <Badge variant='destructive' className='text-[10px]'>Req</Badge>}
-                        {col.unique && <Badge variant='secondary' className='text-[10px]'>Unique</Badge>}
+                        {col.required && <Badge variant='destructive' className='text-xs'>Req</Badge>}
+                        {col.unique && <Badge variant='secondary' className='text-xs'>Unique</Badge>}
                       </div>
-                      <span className='font-mono text-[10px] text-text-secondary'>{col.name}</span>
+                      <span className='font-mono text-xs text-text-secondary'>{col.name}</span>
                     </th>
                   ))}
                   <th className='w-20 px-2 py-3 text-right'>Actions</th>
@@ -285,7 +285,7 @@ export const RowEditor: React.FC<RowEditorProps> = ({
               </thead>
               <tbody>
                 {pagedRows.map((row, rowIndex) => (
-                  <tr key={row.id} className='border-b border-border last:border-b-0 hover:bg-surface/50'>
+                  <tr key={row.id} className='border-b border-border last:border-b-0 hover:bg-surface-secondary'>
                     <td className='px-2 py-2'>
                       <input
                         type='checkbox'
@@ -328,7 +328,7 @@ export const RowEditor: React.FC<RowEditorProps> = ({
                             </button>
                           )}
                           {error && !isEditing && (
-                            <p className='mt-1 text-[10px] text-error'>{error}</p>
+                            <p className='mt-1 text-xs text-error'>{error}</p>
                           )}
                         </td>
                       );

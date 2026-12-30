@@ -76,7 +76,7 @@ export function VirtualizedTable<T extends Record<string, unknown>>({
               {columns.map((col) => (
                 <th
                   key={col.key}
-                  className={cn('px-4 py-3 text-left text-xs font-medium text-text-secondary uppercase tracking-wider', col.className)}
+                  className={cn('px-4 py-3 text-left text-support font-medium text-text-secondary', col.className)}
                 >
                   {col.header}
                 </th>
@@ -125,7 +125,7 @@ export function VirtualizedTable<T extends Record<string, unknown>>({
               {columns.map((col) => (
                 <th
                   key={col.key}
-                  className={cn('px-4 py-3 text-left text-xs font-medium text-text-secondary uppercase tracking-wider', col.className)}
+                  className={cn('px-4 py-3 text-left text-support font-medium text-text-secondary', col.className)}
                   style={col.width ? { width: col.width } : undefined}
                 >
                   {col.header}
@@ -145,7 +145,7 @@ export function VirtualizedTable<T extends Record<string, unknown>>({
                   key={virtualRow.key}
                   data-index={virtualRow.index}
                   ref={virtualizer.measureElement}
-                  className="hover:bg-surface/50 transition-colors"
+                  className="hover:bg-surface-secondary transition-colors"
                   style={{ height: virtualRow.size }}
                 >
                   {columns.map((col) => (

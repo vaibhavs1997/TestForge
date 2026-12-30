@@ -13,57 +13,80 @@
   }
 }
 
-@layer base {
-  :root {
-    --color-primary: #087d75;
-    --color-secondary: #5a5a5a;
-    --color-background: #f2f4f8;
-    --color-surface: rgba(255, 255, 255, 0.6);
-    --color-text: #0a192f;
-    --color-text-secondary: #5a5a5a;
-    --color-border: rgba(10, 25, 47, 0.18);
-    --color-success: #167348;
-    --color-warning: #ebbe63;
-    --color-error: #ff6f61;
-    --color-liquid-start: #ffffff;
-    --color-liquid-end: #f2f4f8;
-    --color-glass-border: rgba(10, 25, 47, 0.18);
-    --color-glass-highlight: rgba(255, 255, 255, 0.8);
-  }
+@font-face {
+  font-family: 'Inter';
+  src: url('../assets/fonts/inter/files/inter-latin-wght-normal.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
 
-  .dark {
-    --color-primary: #4fd1c5;
-    --color-secondary: #a9b0b8;
-    --color-background: #0a192f;
-    --color-surface: rgba(255, 255, 255, 0.15);
-    --color-text: #ffffff;
-    --color-text-secondary: #a9b0b8;
-    --color-border: rgba(221, 226, 232, 0.28);
-    --color-success: #22c55e;
-    --color-warning: #ebbe63;
-    --color-error: #ff6f61;
-    --color-liquid-start: #0a192f;
-    --color-liquid-end: #1a2a40;
-    --color-glass-border: rgba(221, 226, 232, 0.28);
-    --color-glass-highlight: rgba(255, 255, 255, 0.24);
-  }
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('../assets/fonts/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2') format('woff2');
+  font-weight: 100 800;
+  font-display: swap;
 }
 
 @layer base {
+  :root {
+    --color-primary: #08776F;
+    --color-primary-hover: #06645E;
+    --color-on-primary: #FFFFFF;
+    --color-selected: #E4F4F1;
+    --color-secondary: #526174;
+    --color-background: #F6F8FA;
+    --color-surface: #FFFFFF;
+    --color-surface-secondary: #F0F3F6;
+    --color-heading: #172333;
+    --color-text: #344054;
+    --color-text-secondary: #526174;
+    --color-border: #DFE5EA;
+    --color-success: #167348;
+    --color-warning: #925600;
+    --color-error: #B42318;
+    --color-info: #175CD3;
+  }
+
+  .dark {
+    --color-primary: #5DD6C8;
+    --color-primary-hover: #79E3D7;
+    --color-on-primary: #101720;
+    --color-selected: #173C40;
+    --color-secondary: #ADBBCB;
+    --color-background: #101720;
+    --color-surface: #182330;
+    --color-surface-secondary: #202E3D;
+    --color-heading: #EDF2F7;
+    --color-text: #EDF2F7;
+    --color-text-secondary: #ADBBCB;
+    --color-border: #304052;
+    --color-success: #75DDA5;
+    --color-warning: #FEC84B;
+    --color-error: #FDA29B;
+    --color-info: #91CAFF;
+  }
+
   * {
     @apply border-border;
   }
 
   body {
-    @apply bg-background text-text;
-    font-family: Inter, system-ui, sans-serif;
+    @apply bg-background font-sans text-sm text-text;
     margin: 0;
     min-height: 100vh;
-    background-image:
-      radial-gradient(circle at 12% 8%, rgba(79, 209, 197, 0.14), transparent 28%),
-      radial-gradient(circle at 88% 18%, rgba(127, 0, 255, 0.06), transparent 30%),
-      linear-gradient(135deg, var(--color-liquid-start), var(--color-liquid-end));
-    background-attachment: fixed;
+  }
+
+  :is(h1, h2, h3, h4, h5, h6) {
+    @apply font-semibold text-heading;
+  }
+
+  :is(input, select):not([type='checkbox'], [type='radio'], [type='hidden'], [type='range'], [type='color'], [multiple]) {
+    min-height: 40px;
+  }
+
+  :is(button, a, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
   }
 
   /*
@@ -116,135 +139,10 @@
     color-scheme: dark;
   }
 
-  .dark body {
-    background-image:
-      radial-gradient(circle at 12% 8%, rgba(79, 209, 197, 0.18), transparent 28%),
-      radial-gradient(circle at 88% 18%, rgba(127, 0, 255, 0.14), transparent 30%),
-      linear-gradient(135deg, var(--color-liquid-start), var(--color-liquid-end));
-    font-weight: 400;
-  }
-
-  .dark h1,
-  .dark h2,
-  .dark h3,
-  .dark h4,
-  .dark h5,
-  .dark h6 {
-    font-weight: 600 !important;
-    text-shadow: 0 1px 16px rgba(255, 255, 255, 0.14);
-  }
-
-  .dark .theme-glass-card {
-    text-shadow: 0 1px 12px rgba(0, 0, 0, 0.22);
-  }
-
-  .dark .theme-button:focus-visible {
-    box-shadow: 0 0 0 3px rgba(79, 209, 197, 0.28), 0 0 22px rgba(79, 209, 197, 0.2);
-  }
-
-  .dark button:hover svg,
-  .dark a:hover svg {
-    filter: drop-shadow(0 0 6px rgba(79, 209, 197, 0.65));
-  }
-
-  :root:not(.dark) h1,
-  :root:not(.dark) h2,
-  :root:not(.dark) h3,
-  :root:not(.dark) h4,
-  :root:not(.dark) h5,
-  :root:not(.dark) h6 {
-    font-weight: 600 !important;
-    color: var(--color-text);
-    text-shadow: 0 1px 2px rgba(255, 255, 255, 0.25);
-  }
-
-  :root:not(.dark) .light-app-shell {
-    background: transparent;
-  }
-
-  .dark .light-app-shell {
-    background: transparent;
-  }
-
-  :root:not(.dark) .theme-glass-card,
-  :root:not(.dark) .theme-button-glass,
-  :root:not(.dark) .theme-select-menu {
-    border-color: var(--color-glass-border);
-    box-shadow: 0 14px 36px rgba(10, 25, 47, 0.1), inset 0 1px 0 var(--color-glass-highlight);
-    backdrop-filter: blur(18px);
-    -webkit-backdrop-filter: blur(18px);
-  }
-
-  :root:not(.dark) .theme-glass-card {
-    position: relative;
-    overflow: hidden;
-    background: linear-gradient(135deg, rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.46));
-    text-shadow: 0 1px 2px rgba(255, 255, 255, 0.25);
-  }
-
-  :root:not(.dark) .theme-glass-card::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    opacity: 0;
-    background: linear-gradient(115deg, transparent 20%, rgba(79, 209, 197, 0.16), rgba(0, 109, 119, 0.1), transparent 75%);
-    transform: translateX(-110%);
-    transition: opacity 220ms ease, transform 650ms ease;
-  }
-
-  :root:not(.dark) .theme-glass-card:hover::after {
-    opacity: 1;
-    transform: translateX(110%);
-  }
-
-  :root:not(.dark) .theme-button-primary {
-    background: linear-gradient(135deg, #087d75, #005b64);
-    box-shadow: 0 8px 22px rgba(0, 109, 119, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.42);
-  }
-
-  :root:not(.dark) .theme-button-primary:hover {
-    transform: translateY(-1px);
-    box-shadow: 0 12px 28px rgba(79, 209, 197, 0.28), 0 0 20px rgba(79, 209, 197, 0.16);
-  }
-
-  :root:not(.dark) .theme-button-glass {
-    background: rgba(255, 255, 255, 0.4);
-    border-color: rgba(10, 25, 47, 0.42);
-    color: var(--color-text);
-  }
-
-  :root:not(.dark) .theme-button-glass:hover {
-    background: rgba(255, 255, 255, 0.68);
-    box-shadow: 0 0 18px rgba(79, 209, 197, 0.18);
-  }
-
-  :root:not(.dark) .theme-button:focus-visible {
-    box-shadow: 0 0 0 3px rgba(79, 209, 197, 0.24), 0 0 18px rgba(79, 209, 197, 0.16);
-  }
-
-  :root:not(.dark) button:hover svg,
-  :root:not(.dark) a:hover svg {
-    filter: drop-shadow(0 0 5px rgba(79, 209, 197, 0.55));
-  }
-
-  :root:not(.dark) .theme-select-menu {
-    background: rgba(255, 255, 255, 0.96);
-  }
-
-  :root:not(.dark) .theme-select-option:hover {
-    background: rgba(79, 209, 197, 0.12);
-  }
-
-  :root:not(.dark) .theme-select-option[aria-selected='true'] {
-    background: rgba(79, 209, 197, 0.18);
-    color: #006d77;
-  }
-
   /* Application modal panels must remain opaque so the page behind them never
    * competes with form fields, dialogs, or confirmation content. */
   .app-modal-panel {
-    background: var(--color-background) !important;
+    background: var(--color-surface) !important;
     background-image: none !important;
     color: var(--color-text);
     opacity: 1;
@@ -423,107 +321,18 @@
     text-shadow: 0 0 14px rgba(79, 209, 197, 0.3);
   }
 
-  .dark .theme-select-menu {
-    background: rgba(22, 38, 61, 0.98);
-    border-color: rgba(221, 226, 232, 0.42);
-    box-shadow: 0 18px 40px rgba(2, 12, 27, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.12);
-    backdrop-filter: blur(18px);
-    -webkit-backdrop-filter: blur(18px);
+  .theme-select-menu,
+  .environment-manager-drawer,
+  .theme-glass-card {
+    @apply border-border bg-surface;
   }
 
-  .dark .theme-select-option:hover {
-    background: rgba(255, 255, 255, 0.16);
-    color: #ffffff;
+  .theme-select-option:hover {
+    @apply bg-surface-secondary;
   }
 
-  .dark .theme-select-option[aria-selected='true'] {
-    background: rgba(79, 209, 197, 0.2);
-    color: #4fd1c5;
-  }
-
-  .dark .theme-glass-card {
-    position: relative;
-    overflow: hidden;
-    background:
-      radial-gradient(circle at 100% 0%, rgba(79, 209, 197, 0.1), transparent 42%),
-      linear-gradient(135deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.09));
-    border-color: var(--color-glass-border, var(--color-border));
-    box-shadow: 0 18px 50px rgba(2, 12, 27, 0.22), inset 0 1px 0 var(--color-glass-highlight, transparent);
-    backdrop-filter: blur(22px) saturate(125%);
-    -webkit-backdrop-filter: blur(22px) saturate(125%);
-  }
-
-  .dark .theme-glass-card::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    opacity: 0;
-    background: linear-gradient(115deg, transparent 20%, rgba(79, 209, 197, 0.16), rgba(127, 0, 255, 0.12), transparent 75%);
-    transform: translateX(-110%);
-    transition: opacity 220ms ease, transform 650ms ease;
-  }
-
-  .dark .theme-glass-card:hover::after {
-    opacity: 1;
-    transform: translateX(110%);
-  }
-
-  /* Project tiles use a deeper surface so the white glass highlight does not
-   * overpower their content in the dark application theme. */
-  .dark .project-card.theme-glass-card {
-    background:
-      radial-gradient(circle at 100% 0%, rgba(79, 209, 197, 0.06), transparent 42%),
-      linear-gradient(145deg, rgba(31, 54, 80, 0.94), rgba(14, 31, 55, 0.98)) !important;
-    border-color: rgba(221, 226, 232, 0.3);
-    box-shadow: 0 16px 36px rgba(2, 12, 27, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  }
-
-  .theme-button {
-    position: relative;
-    isolation: isolate;
-    overflow: hidden;
-    transition: transform 180ms ease, box-shadow 180ms ease, background 180ms ease;
-  }
-
-  .dark .theme-button::after {
-    content: '';
-    position: absolute;
-    inset: 50%;
-    z-index: -1;
-    width: 1px;
-    height: 1px;
-    border-radius: 9999px;
-    background: rgba(255, 255, 255, 0.38);
-    transform: scale(0);
-    transition: transform 500ms ease, opacity 500ms ease;
-  }
-
-  .dark .theme-button:active::after {
-    transform: scale(180);
-    opacity: 0;
-  }
-
-  .dark .theme-button-primary {
-    background: linear-gradient(135deg, #087d75, #005b64);
-    box-shadow: 0 8px 24px rgba(0, 109, 119, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.28);
-  }
-
-  .dark .theme-button-primary:hover {
-    transform: translateY(-1px);
-    box-shadow: 0 12px 30px rgba(79, 209, 197, 0.3), 0 0 24px rgba(79, 209, 197, 0.16);
-  }
-
-  .dark .theme-button-glass {
-    background: rgba(255, 255, 255, 0.2);
-    border-color: rgba(221, 226, 232, 0.5);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
-  }
-
-  .dark .theme-button-glass:hover {
-    background: rgba(255, 255, 255, 0.28);
-    box-shadow: 0 0 20px rgba(79, 209, 197, 0.14);
+  .theme-select-option[aria-selected='true'] {
+    @apply bg-selected text-primary;
   }
 
   .dark .landing-auth-modal {
@@ -532,16 +341,6 @@
     box-shadow: 0 26px 80px rgba(2, 12, 27, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.16);
     backdrop-filter: blur(22px);
     -webkit-backdrop-filter: blur(22px);
-  }
-
-  .dark .environment-manager-drawer {
-    background: linear-gradient(145deg, rgba(30, 48, 73, 0.99), rgba(14, 31, 55, 0.99));
-    border-color: rgba(221, 226, 232, 0.42);
-  }
-
-  :root:not(.dark) .environment-manager-drawer {
-    background: linear-gradient(145deg, rgba(255, 255, 255, 0.99), rgba(242, 244, 248, 0.99));
-    border-color: rgba(10, 25, 47, 0.24);
   }
 
   :root:not(.dark) .landing-auth-modal {
@@ -557,10 +356,25 @@
   }
 }
 
+/* Keep workspace typography consistent across custom and shared controls. */
+.light-app-shell h1 { @apply text-2xl font-semibold text-heading; }
+.light-app-shell h2 { @apply text-lg font-semibold text-heading; }
+.light-app-shell h3 { @apply text-base font-semibold text-heading; }
+.light-app-shell label { @apply text-sm font-medium; }
+.light-app-shell th { @apply text-support font-medium text-text-secondary; }
+.light-app-shell tbody tr:not([aria-hidden='true']) { height: 48px; }
+.light-app-shell td { @apply text-sm; }
+.light-app-shell :is(pre, code, .font-mono) { @apply text-support; font-family: theme('fontFamily.mono'); }
+.light-app-shell time { @apply text-xs; }
+
+:is(.bg-primary, .bg-error, .bg-success, .bg-warning).text-white {
+  color: var(--color-on-primary);
+}
+
+.theme-button-primary:hover {
+  background-color: var(--color-primary-hover);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .theme-glass-card::after,
-  .theme-button,
-  .theme-button::after {
-    transition: none !important;
-  }
+  .theme-button { transition: none; }
 }

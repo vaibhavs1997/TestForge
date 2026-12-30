@@ -23,15 +23,15 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: 'theme-button-primary bg-primary text-white hover:bg-primary/90',
-        destructive: 'bg-error text-white hover:bg-error/90',
-        outline: 'theme-button-glass border border-border bg-transparent hover:bg-surface hover:text-text',
-        secondary: 'theme-button-glass bg-surface text-text hover:bg-surface/80',
-        ghost: 'hover:bg-surface hover:text-text',
+        default: 'theme-button-primary bg-primary text-on-primary hover:bg-primary-hover',
+        destructive: 'bg-error text-on-primary hover:brightness-95',
+        outline: 'theme-button-glass border border-border bg-transparent hover:bg-surface-secondary hover:text-text',
+        secondary: 'theme-button-glass bg-surface text-text hover:bg-surface-secondary',
+        ghost: 'hover:bg-surface-secondary hover:text-text',
         link: 'text-primary underline-offset-4 hover:underline',
       },
       size: {
-        sm: 'h-8 px-3 text-xs',
+        sm: 'h-8 px-3 text-sm',
         md: 'h-10 px-4',
         lg: 'h-12 px-6 text-base',
         icon: 'h-10 w-10',

@@ -158,7 +158,7 @@ export const ExecutionRunHero: React.FC<ExecutionRunHeroProps> = ({
         </div>
 
         {advancedOpen && (
-          <div className="rounded-lg border border-border bg-surface/50 p-4">
+          <div className="rounded-lg border border-border bg-surface p-4">
             <label className="mb-1 block text-xs font-medium text-text-secondary" htmlFor="exec-profile">
               Execution profile
             </label>

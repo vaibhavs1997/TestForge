@@ -49,7 +49,7 @@ export const Breadcrumb: React.FC<BreadcrumbProps> = ({ items, className }) => {
             )}
             {isLast || !item.to ? (
               <span
-                className="font-medium text-text"
+                className="truncate font-medium text-text"
                 aria-current={isLast ? 'page' : undefined}
               >
                 {item.label}
@@ -57,7 +57,7 @@ export const Breadcrumb: React.FC<BreadcrumbProps> = ({ items, className }) => {
             ) : (
               <Link
                 to={item.to}
-                className="text-text-secondary transition-colors hover:text-text hover:underline"
+                className="truncate text-text-secondary transition-colors hover:text-text hover:underline"
               >
                 {item.label}
               </Link>

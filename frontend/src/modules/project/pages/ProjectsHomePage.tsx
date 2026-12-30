@@ -1,3 +1,4 @@
+import { PageHeader } from '../../../components/layout/PageHeader';
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { projectStore } from '../../../store/projectStore';
@@ -221,13 +222,12 @@ export const ProjectsHomePage: React.FC<ProjectsHomePageProps> = () => {
 
   return (
     <div className="w-full px-4 py-8 sm:px-6 lg:px-8">
-      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <SearchBar value={search} onChange={setSearch} placeholder="Search projects..." className="sm:w-96" />
+      <PageHeader title="Projects" tools={<SearchBar value={search} onChange={setSearch} placeholder="Search projects..." className="w-full sm:w-96" />}>
         <Button onClick={() => setCreateModalOpen(true)}>
           <Plus className="mr-2 h-4 w-4" />
           Create New Project
         </Button>
-      </div>
+      </PageHeader>
 
       <section className="theme-glass-card mb-8 rounded-2xl border border-border bg-surface p-6">
         <div className="mb-4 flex items-center justify-between">

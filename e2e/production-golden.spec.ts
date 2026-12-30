@@ -499,3 +499,40 @@ test('AI workbench proposals require review and stay project scoped', async ({ r
   await expect(page.getByRole('heading', { name: 'Proposal review and audit' })).toBeVisible();
   await expect(page.getByRole('heading', { name: /List widgets returns HTTP 200/ }).first()).toBeVisible();
 });
+
+test('workspace navigation preserves project scope, keyboard access and mobile switching', async ({ page, request }) => {
+  const create = (name: string) => request.post(api + '/projects', {
+    headers: headers('*'), data: { name, projectKey: name + Date.now() },
+  }).then(unwrap);
+  const first = await create('NavFirst');
+  const second = await create('NavSecond');
+  await page.addInitScript(value => sessionStorage.setItem('testforge_jwt', value), token('*'));
+  const base = '/projects/' + first.id;
+  await page.goto(base + '/overview');
+  const nav = page.getByRole('navigation', { name: 'Main navigation' });
+  await nav.getByRole('link', { name: 'Tests', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(base + '/requirements$'));
+  await page.keyboard.press('Control+k');
+  const dialog = page.getByRole('dialog', { name: 'Quick search' });
+  await dialog.getByRole('searchbox').fill('profiles');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(new RegExp(base + '/execution/profiles$'));
+  await expect(page.getByRole('banner').getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Profiles');
+  await nav.getByRole('link', { name: 'Resources' }).click();
+  await nav.getByRole('link', { name: 'Knowledge' }).click();
+  await expect(page).toHaveURL(new RegExp(base + '/knowledge$'));
+  await page.getByRole('button', { name: 'Collapse navigation sidebar' }).click();
+  await page.getByRole('button', { name: 'Project settings', exact: true }).click();
+  await page.getByRole('dialog').getByRole('link', { name: 'AI providers' }).click();
+  await expect(page).toHaveURL(new RegExp(base + '/ai-providers$'));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Open navigation' }).click();
+  await page.getByRole('dialog').getByRole('link', { name: 'Reports' }).click();
+  await expect(page).toHaveURL(new RegExp(base + '/reports$'));
+  await page.getByRole('button', { name: 'Switch project' }).click();
+  await page.getByRole('dialog').getByRole('link', { name: /NavSecond/ }).first().click();
+  await expect(page).toHaveURL(new RegExp('/projects/' + second.id + '/overview$'));
+  await page.getByRole('button', { name: 'User preferences' }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'User preferences' })).toBeFocused();
+});

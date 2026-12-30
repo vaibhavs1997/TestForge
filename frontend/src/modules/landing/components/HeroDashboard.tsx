@@ -80,7 +80,7 @@ export const HeroDashboard: React.FC = () => (
             key={m.label}
             className="landing-surface rounded-xl border p-3"
           >
-            <p className="text-[10px] font-medium uppercase tracking-wide text-text-secondary">{m.label}</p>
+            <p className="text-xs font-medium uppercase tracking-wide text-text-secondary">{m.label}</p>
             {m.alert ? (
               <p className="mt-1 flex items-center gap-1 text-xl font-bold text-warning">
                 <AlertTriangle className="h-4 w-4" />
@@ -108,7 +108,7 @@ export const HeroDashboard: React.FC = () => (
         <div className="text-center text-text-secondary">↓</div>
         <div className="rounded-lg bg-background/50 px-2 py-1.5">Update Profile</div>
       </div>
-      <p className="mt-2 text-[10px] text-text-secondary">
+      <p className="mt-2 text-xs text-text-secondary">
         Confidence <span className="font-semibold text-primary">98%</span>
       </p>
     </div>
@@ -124,7 +124,7 @@ export const HeroDashboard: React.FC = () => (
       <p className="text-xs leading-relaxed text-text-secondary">
         Checkout APIs should execute after Authentication.
       </p>
-      <p className="mt-2 flex items-center gap-1 text-[10px] text-text-secondary">
+      <p className="mt-2 flex items-center gap-1 text-xs text-text-secondary">
         <GitBranch className="h-3 w-3" />
         Suggested execution sequence generated.
       </p>

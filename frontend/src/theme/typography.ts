@@ -5,6 +5,7 @@ export const typography = {
   },
   fontSize: {
     xs: '0.75rem',
+    support: '0.8125rem',
     sm: '0.875rem',
     md: '1rem',
     lg: '1.125rem',

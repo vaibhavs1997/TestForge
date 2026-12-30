@@ -282,7 +282,7 @@ export const ReportDetailsPage: React.FC<ReportDetailsPageProps> = () => {
   return (
     <div className='w-full max-w-none px-4 py-8'>
       {/* Page Header */}
-      <div className='mb-6 rounded-2xl border border-border bg-surface/70 p-5'>
+      <div className='mb-6 rounded-2xl border border-border bg-surface p-5'>
         <div className='flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between'>
         <div className='flex items-center gap-4'>
           <Button variant='outline' size='sm' className='mb-3 -ml-2 gap-2' onClick={() => navigate(`/projects/${projectId}/reports`)}>
@@ -697,13 +697,13 @@ export const ReportDetailsPage: React.FC<ReportDetailsPageProps> = () => {
                       <div className='mt-3 grid gap-2 sm:grid-cols-2'>
                         <details className='rounded-lg border border-border bg-background/40 px-3 py-2'>
                           <summary className='cursor-pointer text-xs font-medium text-text'>Request body</summary>
-                          <pre className='mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-words rounded bg-background p-2 text-[11px] text-text-secondary'>
+                          <pre className='mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-words rounded bg-background p-2 text-xs text-text-secondary'>
                             {step.request?.body === undefined ? 'No request body' : JSON.stringify(step.request.body, null, 2)}
                           </pre>
                         </details>
                         <details className='rounded-lg border border-border bg-background/40 px-3 py-2'>
                           <summary className='cursor-pointer text-xs font-medium text-text'>Response body</summary>
-                          <pre className='mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-words rounded bg-background p-2 text-[11px] text-text-secondary'>
+                          <pre className='mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-words rounded bg-background p-2 text-xs text-text-secondary'>
                             {step.response?.body === undefined ? 'No response body' : JSON.stringify(step.response.body, null, 2)}
                           </pre>
                         </details>
@@ -728,7 +728,7 @@ export const ReportDetailsPage: React.FC<ReportDetailsPageProps> = () => {
                   {dependencyGraph.map((edge) => (
                     <div key={edge.executionPlanId} className='rounded border border-border p-3 text-xs'>
                       <div className='font-medium text-text'>{resolveExecutionPlanOperationLabel(edge.executionPlanId, executionPlans, projectOperations)}</div>
-                      <div className='font-mono text-[10px] text-text-secondary'>{edge.executionPlanId}</div>
+                      <div className='font-mono text-xs text-text-secondary'>{edge.executionPlanId}</div>
                       <div className='mt-1 text-text-secondary'>
                         {edge.prerequisitePlanIds.length > 0 ? `Prerequisite → dependent: ${edge.prerequisitePlanIds.map((id) => resolveExecutionPlanOperationLabel(id, executionPlans, projectOperations)).join(', ')} → ${resolveExecutionPlanOperationLabel(edge.executionPlanId, executionPlans, projectOperations)}` : 'No prerequisites'}
                       </div>

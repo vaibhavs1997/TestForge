@@ -1678,7 +1678,7 @@ const StructureTabContent: React.FC<StructureTabContentProps> = ({
   return (
     <div className='space-y-4'>
       {isLoadingColumns && (
-        <Card className='border-dashed border-border bg-surface/50'>
+        <Card className='border-dashed border-border bg-surface'>
           <CardContent className='py-4 text-sm text-text-secondary'>
             Loading columns...
           </CardContent>
@@ -1693,7 +1693,7 @@ const StructureTabContent: React.FC<StructureTabContentProps> = ({
       )}
       {/* AI Recommendations Banner */}
       {!showSuggestions && isLoadingSuggestions && (
-        <Card className='border-dashed border-border bg-surface/50'>
+        <Card className='border-dashed border-border bg-surface'>
           <CardContent className='py-4 text-sm text-text-secondary'>
             Looking for recommendations...
           </CardContent>
@@ -1830,7 +1830,7 @@ const StructureTabContent: React.FC<StructureTabContentProps> = ({
               </thead>
               <tbody>
                 {filteredColumns.map((col, index) => (
-                  <tr key={col.id} className='border-b border-border last:border-b-0 hover:bg-surface/50'>
+                  <tr key={col.id} className='border-b border-border last:border-b-0 hover:bg-surface-secondary'>
                     <td className='px-4 py-3'>
                       <div>
                         <div className='font-mono text-xs text-text'>{col.name}</div>

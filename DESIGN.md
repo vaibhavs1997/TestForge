@@ -1,17 +1,17 @@
 # Current design language
 
-The frontend uses Tailwind CSS with semantic CSS variables in `frontend/src/styles/index.css` and aliases in `frontend/tailwind.config.js`. The dominant direction is a teal-accented, dark/light glass interface over a navy or pale gradient background. This is an extraction of the current UI, not a redesign.
+The frontend uses Tailwind CSS with semantic CSS variables in `frontend/src/styles/index.css` and aliases in `frontend/tailwind.config.js`. The workspace uses solid slate surfaces, teal actions and subtle borders in both themes.
 
 ## Tokens and typography
 
-- Primary accent: `--color-primary` `#4fd1c5`; dark/light background and surface, text, secondary text, border, success, warning, and error variables are defined in `styles/index.css`.
-- Typography: Inter/system sans; JetBrains Mono/monospace for code. Headings are semibold; API payloads and technical values use monospace.
-- Tailwind spacing aliases are `xs` 4px, `sm` 8px, `md` 16px, `lg` 24px, `xl` 32px, `xxl` 48px. Radius aliases are 4/8/12px and full.
-- Shared shadows are sm/md/lg/xl; glass surfaces add blur, translucent borders, gradients, and inset highlights.
+- Primary accent is #08776F in light mode and #5DD6C8 in dark mode. Use on-primary text on filled actions.
+- Bundled Inter at 14px for body and controls, 13px supporting text, 12px timestamps. Semibold titles are 24/18/16px. Use JetBrains Mono at 13px for code.
+- Tailwind spacing aliases are `xs` 4px, `sm` 8px, `md` 16px, `lg` 24px, `xl` 32px, `xxl` 48px. Radius aliases are 4/8px and full.
+- Sidebar 220px or 64px collapsed, header 56px, page insets 24–32px, card insets 20–24px, standard controls 40px, table rows 48px. Reserve shadows for floating elements.
 
 ## Components and states
 
-Use the shared components in `frontend/src/components/ui`: `Button`, `Card`, `Alert`, `Badge`, `EmptyState`, `Spinner`, `Skeleton`, `SelectField`, and `IconButton`. `Button` variants include default, destructive, outline, secondary, ghost, and link; it supports loading and visible-label accessibility. Cards use `theme-glass-card`, rounded-xl, semantic border/surface/text classes. Alerts communicate info/success/warning/error and use `role="alert"`.
+Use the shared components in `frontend/src/components/ui`: `Button`, `Card`, `Alert`, `Badge`, `EmptyState`, `Spinner`, `Skeleton`, `SelectField`, and `IconButton`. `Button` variants include default, destructive, outline, secondary, ghost, and link; it supports loading and visible-label accessibility. Cards use `theme-glass-card`, rounded-lg, semantic border/surface/text classes. Alerts communicate info/success/warning/error and use `role="alert"`.
 
 Forms use labeled controls, rounded borders, semantic surfaces, inline validation, and password fields where credentials are entered. Tables use shared table components, toolbars, pagination, and virtualization for large data. Dialogs/drawers use the app modal backdrop and focus/ARIA conventions present in existing modules. Loading uses spinners/skeletons; empty and error states use shared components and retry actions.
 

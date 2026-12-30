@@ -105,8 +105,8 @@ export const Sidebar: React.FC = () => {
         className={() =>
           `flex items-center gap-3 rounded-lg py-2 text-sm font-medium transition-colors ${collapsed ? 'justify-center px-2' : 'px-3'} ${
             isActive
-              ? 'bg-primary text-white'
-              : 'text-text-secondary hover:bg-surface hover:text-text'
+              ? 'bg-selected text-primary'
+              : 'text-text hover:bg-surface-secondary hover:text-heading'
           }`
         }
       >
@@ -129,8 +129,8 @@ export const Sidebar: React.FC = () => {
         className={() =>
           `flex items-center gap-3 rounded-lg ${collapsed ? 'justify-center px-2' : indent ? 'px-3 pl-9' : 'px-3'} py-2 text-sm font-medium transition-colors ${
             isActive
-              ? 'bg-primary text-white'
-              : 'text-text-secondary hover:bg-surface hover:text-text'
+              ? 'bg-selected text-primary'
+              : 'text-text hover:bg-surface-secondary hover:text-heading'
           }`
         }
       >
@@ -141,8 +141,8 @@ export const Sidebar: React.FC = () => {
   };
 
   return (
-    <aside className={`relative z-40 flex flex-shrink-0 flex-col border-r border-border bg-surface transition-[width] duration-200 ${collapsed ? 'w-16' : 'w-64'}`}>
-      <div className={`relative z-50 flex h-16 items-center border-b border-border ${collapsed ? 'justify-center px-2' : 'justify-between px-7'}`}>
+    <aside className={`relative z-40 flex flex-shrink-0 flex-col border-r border-border bg-surface transition-[width] duration-200 ${collapsed ? 'w-16' : 'w-[220px]'}`}>
+      <div className={`relative z-50 flex h-14 shrink-0 items-center border-b border-border ${collapsed ? 'justify-center px-2' : 'justify-between px-7'}`}>
         {!collapsed && <BrandLogo variant="sidebar" linkTo="/projects" />}
         {false && (
           <Link
@@ -187,8 +187,8 @@ export const Sidebar: React.FC = () => {
               className={({ isActive }) =>
                 `flex items-center gap-3 rounded-lg py-2 text-sm font-medium transition-colors ${collapsed ? 'justify-center px-2' : 'px-3'} ${
                   isActiveRoute(item.to)
-                    ? 'bg-primary text-white'
-                    : 'text-text-secondary hover:bg-surface hover:text-text'
+                    ? 'bg-selected text-primary'
+                    : 'text-text hover:bg-surface-secondary hover:text-heading'
                 }`
               }
             >
@@ -229,7 +229,7 @@ export const Sidebar: React.FC = () => {
                     className={`flex w-full items-center gap-3 rounded-lg py-2 text-sm font-medium transition-colors ${collapsed ? 'justify-center px-2' : 'px-3'} ${
                     isAdminActive
                       ? 'text-text'
-                      : 'text-text-secondary hover:bg-surface hover:text-text'
+                      : 'text-text hover:bg-surface-secondary hover:text-heading'
                   }`}
                   aria-expanded={adminOpen}
                   aria-label="Toggle administration section"

@@ -350,9 +350,9 @@ export const TestCasesListBlock: React.FC<TestCasesListBlockProps> = ({
 
                         </select>
                         <div className='mt-1 flex flex-wrap items-center gap-1'>
-                          <Badge variant='outline' className='text-[10px]'>{mappingDisplay.stateLabel}</Badge>
-                          {mappingDisplay.provenance ? <Badge variant='secondary' className='text-[10px]'>{mappingDisplay.provenance}</Badge> : null}
-                          {typeof design.mappingConfidence === 'number' ? <span className='text-[10px] text-text-secondary'>{Math.round(design.mappingConfidence)}%</span> : null}
+                          <Badge variant='outline' className='text-xs'>{mappingDisplay.stateLabel}</Badge>
+                          {mappingDisplay.provenance ? <Badge variant='secondary' className='text-xs'>{mappingDisplay.provenance}</Badge> : null}
+                          {typeof design.mappingConfidence === 'number' ? <span className='text-xs text-text-secondary'>{Math.round(design.mappingConfidence)}%</span> : null}
                         </div>
                         </>
                       ) : (
@@ -364,9 +364,9 @@ export const TestCasesListBlock: React.FC<TestCasesListBlockProps> = ({
 
                         </div>
                         <div className='mt-1 flex flex-wrap items-center gap-1'>
-                          <Badge variant='outline' className='text-[10px]'>{mappingDisplay.stateLabel}</Badge>
-                          {mappingDisplay.provenance ? <Badge variant='secondary' className='text-[10px]'>{mappingDisplay.provenance}</Badge> : null}
-                          {typeof design.mappingConfidence === 'number' ? <span className='text-[10px] text-text-secondary'>{Math.round(design.mappingConfidence)}%</span> : null}
+                          <Badge variant='outline' className='text-xs'>{mappingDisplay.stateLabel}</Badge>
+                          {mappingDisplay.provenance ? <Badge variant='secondary' className='text-xs'>{mappingDisplay.provenance}</Badge> : null}
+                          {typeof design.mappingConfidence === 'number' ? <span className='text-xs text-text-secondary'>{Math.round(design.mappingConfidence)}%</span> : null}
                         </div>
                         </div>
 
@@ -450,7 +450,7 @@ export const TestCasesListBlock: React.FC<TestCasesListBlockProps> = ({
 
                   <tr className={!included ? 'opacity-50' : ''}>
 
-                    <td colSpan={7} className='bg-surface/50 px-3 py-2'>
+                    <td colSpan={7} className='bg-surface px-3 py-2'>
 
                       <RequestBodyEditor
                         designId={design.id}

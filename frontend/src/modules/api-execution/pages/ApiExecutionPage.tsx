@@ -210,7 +210,7 @@ const TemplateVariableEditor: React.FC<TemplateVariableEditorProps> = ({ value, 
           <div className='flex items-center justify-between gap-3 text-xs'><strong className='text-text'>{`{{${openVariable}}}`}</strong><span className='truncate text-text-secondary'>{environmentName || 'No environment selected'}</span></div>
           <label className='mt-2 block text-xs text-text-secondary'>Value</label>
           <input aria-label={`Value for ${openVariable}`} value={variableValue} onChange={(event) => setVariableValue(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void save(); } }} className='mt-1 h-10 w-full rounded-lg border border-border bg-background px-3 text-sm text-text outline-none' placeholder={environmentName ? 'Enter variable value' : 'Select an environment first'} disabled={!environmentName} />
-          <div className='mt-2 flex items-center justify-between gap-3'><p className='text-[11px] text-text-secondary'>Save once to update all requests using this environment.</p><Button type='button' size='sm' disabled={!environmentName} onClick={() => void save()}>Save</Button></div>
+          <div className='mt-2 flex items-center justify-between gap-3'><p className='text-xs text-text-secondary'>Save once to update all requests using this environment.</p><Button type='button' size='sm' disabled={!environmentName} onClick={() => void save()}>Save</Button></div>
         </div>,
         document.body,
       )}
@@ -3702,8 +3702,8 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
 
         </div>
 
-        <div className='grid items-start gap-4 lg:h-[calc(100vh-180px)] lg:items-stretch lg:grid-cols-[minmax(340px,0.3fr)_minmax(0,0.7fr)]'>
-          <Card className='flex min-h-0 flex-col overflow-hidden border-border bg-background/40 text-text shadow-2xl backdrop-blur-xl lg:h-full'>
+        <div className='grid items-start gap-4 lg:h-[calc(100vh-172px)] lg:items-stretch lg:grid-cols-[minmax(340px,0.3fr)_minmax(0,0.7fr)]'>
+          <Card className='flex min-h-0 flex-col overflow-hidden border-border bg-surface text-text lg:h-full'>
             <CardHeader className='pb-4'>
               <div className='flex items-center justify-between'>
                 <CardTitle className='text-base text-text'>API Explorer</CardTitle>
@@ -3730,7 +3730,7 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
                         >
                           <div className='min-w-0'>
                             <div className='truncate text-sm font-semibold text-text'>{collection.name}</div>
-                            <div className='text-[11px] text-text-secondary'>{collection.endpoints.length} endpoints</div>
+                            <div className='text-xs text-text-secondary'>{collection.endpoints.length} endpoints</div>
                           </div>
                           {expanded ? <ChevronDown className='h-4 w-4 text-text-secondary' /> : <ChevronRight className='h-4 w-4 text-text-secondary' />}
                         </button>
@@ -3740,7 +3740,7 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
                               <div key={folder} className='mb-3 last:mb-0'>
                                 <button
                                   type='button'
-                                  className='mb-1 flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-[11px] font-semibold uppercase tracking-[0.12em] text-text-secondary hover:bg-background/40 hover:text-text'
+                                  className='mb-1 flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-xs font-semibold uppercase tracking-[0.12em] text-text-secondary hover:bg-background/40 hover:text-text'
                                   onClick={() => toggleFolder(`${collection.id}:${folder}`)}
                                 >
                                   <FolderOpen className='h-3.5 w-3.5 text-cyan-300' />
@@ -3762,7 +3762,7 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
                                         onClick={() => selectApiEndpoint(collection, endpoint)}
                                         className='flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left'
                                       >
-                                        <Badge variant='outline' className={`border-border bg-background/40 text-[10px] ${httpMethodTextClass(endpoint.method)}`}>{endpoint.method}</Badge>
+                                        <Badge variant='outline' className={`border-border bg-background/40 text-xs ${httpMethodTextClass(endpoint.method)}`}>{endpoint.method}</Badge>
                                         <div className='min-w-0'>
                                           <div className='truncate text-xs font-medium'>{endpoint.name}</div>
                                         </div>
@@ -3820,7 +3820,7 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
                       >
                         <div className='min-w-0'>
                           <div className='truncate text-sm font-medium'>{item.draft.name}</div>
-                          <div className='truncate text-[11px] text-text-secondary'>{item.draft.method} · {item.draft.url}</div>
+                          <div className='truncate text-xs text-text-secondary'>{item.draft.method} · {item.draft.url}</div>
                         </div>
                         <button type='button' className='rounded-lg p-1 text-text-secondary hover:bg-background/40 hover:text-text' onClick={(e) => { e.stopPropagation(); removeItem('manual', item.id); }}>
                           <X className='h-4 w-4' />
@@ -3858,7 +3858,7 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
                       >
                         <div className='min-w-0'>
                           <div className='truncate text-sm font-medium'>{item.draft.name}</div>
-                          <div className='truncate text-[11px] text-text-secondary'>{item.draft.method} · {item.draft.url}</div>
+                          <div className='truncate text-xs text-text-secondary'>{item.draft.method} · {item.draft.url}</div>
                         </div>
                         <button type='button' className='rounded-lg p-1 text-text-secondary hover:bg-background/40 hover:text-text' onClick={(e) => { e.stopPropagation(); removeItem('saved', item.id); }}>
                           <X className='h-4 w-4' />
@@ -3893,9 +3893,9 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
                       >
                         <div className='min-w-0'>
                           <div className='truncate text-sm font-medium'>{env.name}</div>
-                          <div className='truncate text-[11px] text-text-secondary'>{Object.keys(env.variables).length} variables</div>
+                          <div className='truncate text-xs text-text-secondary'>{Object.keys(env.variables).length} variables</div>
                         </div>
-                        <Badge variant='outline' className='border-border bg-background/40 text-[10px] text-text'>ENV</Badge>
+                        <Badge variant='outline' className='border-border bg-background/40 text-xs text-text'>ENV</Badge>
                       </button>
                     );
                   }) : (
@@ -3926,7 +3926,7 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
           </Card>
 
           <div className='flex min-h-0 flex-col gap-4 lg:h-full'>
-            <Card className='relative z-40 overflow-visible border-border bg-background/40 text-text shadow-2xl backdrop-blur-xl'>
+            <Card className='relative z-40 overflow-visible border-border bg-surface text-text'>
               <CardHeader className='pb-3'>
                 <div className='flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between'>
                   <div className='min-w-0 flex-1'>
@@ -3978,7 +3978,7 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
                         title={urlVariablePreview || 'No environment variables in this URL'}
                       />
                       {urlTemplateVariables.length > 0 && (
-                        <span className={`mr-3 shrink-0 rounded-full px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] ${
+                        <span className={`mr-3 shrink-0 rounded-full px-2 py-1 text-xs font-semibold uppercase tracking-[0.12em] ${
                           missingUrlVariables.length > 0 ? 'bg-background/60 text-text-secondary' : 'bg-success/15 text-success'
                         }`} title={missingUrlVariables.length > 0 ? `Missing environment variables: ${missingUrlVariables.join(', ')}` : 'Environment variables resolved'}>
                           {missingUrlVariables.length > 0 ? 'Inactive' : 'Active'}
@@ -4409,7 +4409,7 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
             </Card>
 
             <div className='flex min-h-0 flex-1 flex-col gap-4'>
-              <Card className='relative z-10 flex min-h-0 flex-1 flex-col border-border bg-background/40 text-text shadow-2xl backdrop-blur-xl'>
+              <Card className='relative z-10 flex min-h-0 flex-1 flex-col border-border bg-surface text-text'>
                 <CardHeader className='pb-3'>
                   <div className='flex items-center justify-between gap-3'>
                     <div>
@@ -4496,7 +4496,7 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
                 </CardContent>
               </Card>
 
-              {false && <Card className='border-border bg-background/40 text-text shadow-2xl backdrop-blur-xl'>
+              {false && <Card className='border-border bg-surface text-text'>
                 <CardHeader className='pb-3'>
                   <CardTitle className='text-base text-text'>Quick Action</CardTitle>
                   <CardDescription className='text-text-secondary'>Everything here is actionable and stateful.</CardDescription>
@@ -4527,13 +4527,13 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
                     <div className='text-xs uppercase tracking-[0.2em] text-text-secondary'>Current request</div>
                     <div className='mt-2 text-sm font-medium text-text'>{currentRequestInfo[1]}</div>
                     <div className='mt-1 text-xs text-text-secondary'>{currentRequestInfo[0]}</div>
-                    <div className='mt-1 break-all text-[11px] text-text-secondary'>{currentRequestInfo[2]}</div>
+                    <div className='mt-1 break-all text-xs text-text-secondary'>{currentRequestInfo[2]}</div>
                   </div>
                 </CardContent>
               </Card>}
             </div>
 
-            {false && (<Card className='border-border bg-background/40 text-text shadow-2xl backdrop-blur-xl'>
+            {false && (<Card className='border-border bg-surface text-text'>
               <CardHeader className='pb-3'>
                 <div className='flex flex-wrap items-center justify-between gap-3'>
                   <div>

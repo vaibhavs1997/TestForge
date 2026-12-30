@@ -33,17 +33,17 @@ export const Header: React.FC = () => {
   })();
 
   return (
-    <header className="flex h-16 items-center justify-between border-b border-border bg-surface px-6">
+    <header className="flex h-14 shrink-0 items-center justify-between border-b border-border bg-surface px-6">
       <div className="flex min-w-0 flex-1 items-center">
         <div className="mr-5 md:hidden">
           <BrandLogo variant="header" linkTo="/" />
         </div>
         {(isInsideProject || isProjectsPage) && (
-          <div className="hidden md:block">
-            <p className="text-lg font-bold leading-tight text-text">
+          <div className="hidden min-w-0 md:block">
+            <p className="truncate text-lg font-semibold leading-tight text-text">
               {isProjectsPage ? 'Your projects' : projectHeader.title}
             </p>
-            <p className="mt-0.5 text-xs text-text-secondary">
+            <p className="mt-0.5 truncate text-support text-text-secondary">
               {isProjectsPage
                 ? 'Open a workspace or create one — each project follows import → requirements → run → report.'
                 : projectHeader.description}
@@ -61,7 +61,7 @@ export const Header: React.FC = () => {
           <>
             <Link
               to={appPaths.root}
-              className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white shadow-sm transition-opacity hover:opacity-90"
+              className="inline-flex items-center gap-2 h-10 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:bg-primary-hover"
               aria-label="Go to Home"
               title="Go to Home"
             >
@@ -70,7 +70,7 @@ export const Header: React.FC = () => {
             </Link>
             <Link
               to={appPaths.projects}
-              className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white shadow-sm transition-opacity hover:opacity-90"
+              className="inline-flex items-center gap-2 h-10 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:bg-primary-hover"
               aria-label="Go to Projects"
               title="Go to Projects"
             >
@@ -81,7 +81,7 @@ export const Header: React.FC = () => {
         ) : location.pathname.startsWith(appPaths.projects) ? (
           <Link
             to={appPaths.root}
-            className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white shadow-sm transition-opacity hover:opacity-90"
+            className="inline-flex items-center gap-2 h-10 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:bg-primary-hover"
             aria-label="Go to Home"
             title="Go to Home"
           >
@@ -91,7 +91,7 @@ export const Header: React.FC = () => {
         ) : (
           <Link
             to={appPaths.projects}
-            className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white shadow-sm transition-opacity hover:opacity-90"
+            className="inline-flex items-center gap-2 h-10 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:bg-primary-hover"
             aria-label="Go to Projects"
             title="Go to Projects"
           >

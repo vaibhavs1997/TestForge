@@ -35,7 +35,7 @@ export const RequirementsWorkspace: React.FC<RequirementsWorkspaceProps> = ({ pr
   const activeSub = subPath === '' || subPath === '/' ? '' : subPath;
 
   return (
-    <div className='flex h-full min-h-0 flex-col gap-4 bg-background lg:h-[calc(100vh-4rem)] lg:flex-row lg:overflow-hidden'>
+    <div className='flex h-full min-h-0 flex-col gap-4 bg-background lg:h-[calc(100vh-3.5rem)] lg:flex-row lg:overflow-hidden'>
       <aside className='w-full shrink-0 p-4 lg:h-full lg:w-[300px]' aria-label='Requirements navigation'>
         <div className='flex h-full min-h-[520px] flex-col overflow-hidden rounded-2xl border border-border bg-surface p-4 shadow-xl'>
           <div className='flex items-center gap-2 border-b border-border pb-4'>

@@ -1,3 +1,9 @@
+// Preserve opacity utilities such as bg-primary/10 with theme variables.
+const color = name => ({ opacityValue }) => {
+  const value = 'var(--color-' + name + ')';
+  return opacityValue === undefined ? value : 'color-mix(in srgb, ' + value + ' calc(' + opacityValue + ' * 100%), transparent)';
+};
+
 /** @type {import('tailwindcss').Config} */
 export default {
   darkMode: 'class',
@@ -8,17 +14,24 @@ export default {
   theme: {
     extend: {
       colors: {
-        primary: 'var(--color-primary)',
-        secondary: 'var(--color-secondary)',
-        background: 'var(--color-background)',
-        surface: 'var(--color-surface)',
-        text: 'var(--color-text)',
-        'text-secondary': 'var(--color-text-secondary)',
-        border: 'var(--color-border)',
-        success: 'var(--color-success)',
-        warning: 'var(--color-warning)',
-        error: 'var(--color-error)',
+        'primary': color('primary'),
+        'primary-hover': color('primary-hover'),
+        'on-primary': color('on-primary'),
+        'selected': color('selected'),
+        'secondary': color('secondary'),
+        'background': color('background'),
+        'surface': color('surface'),
+        'surface-secondary': color('surface-secondary'),
+        'heading': color('heading'),
+        'text': color('text'),
+        'text-secondary': color('text-secondary'),
+        'border': color('border'),
+        'success': color('success'),
+        'warning': color('warning'),
+        'error': color('error'),
+        'info': color('info'),
       },
+      fontSize: { support: ['13px', '20px'] },
       fontFamily: {
         sans: ['Inter', 'system-ui', 'sans-serif'],
         mono: ['JetBrains Mono', 'monospace'],
@@ -34,7 +47,9 @@ export default {
       borderRadius: {
         sm: '4px',
         md: '8px',
-        lg: '12px',
+        lg: '8px',
+        xl: '8px',
+        '2xl': '8px',
         full: '9999px',
       },
       boxShadow: {

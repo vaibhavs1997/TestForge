@@ -251,7 +251,7 @@ const ExecutionPageContent: React.FC<{ projectId: string; navigate: ReturnType<t
                   <KeyRound className='h-4 w-4 shrink-0 text-text-secondary' />
                   <div className='min-w-0 truncate text-xs text-text-secondary'>
                     <span className='block truncate'>{environmentsLoading ? 'Checking execution environment…' : tokenStatus.detail}</span>
-                    {!environmentsLoading && tokenStatus.tokenPreview && <code className='mt-0.5 block truncate font-mono text-[11px] text-text'>{tokenStatus.tokenPreview}</code>}
+                    {!environmentsLoading && tokenStatus.tokenPreview && <code className='mt-0.5 block truncate font-mono text-xs text-text'>{tokenStatus.tokenPreview}</code>}
                   </div>
                 </div>
                 <Badge variant={tokenStatus.tone}>{tokenStatus.label}</Badge>

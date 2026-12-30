@@ -13,4 +13,4 @@ export const PAGE_SIZE_OPTIONS = [25, 50, 100];
 export const ROW_EDITOR_PAGE_SIZE = 10;
 
 /** Row height in pixels for virtualized tables */
-export const VIRTUALIZED_TABLE_ROW_HEIGHT = 50;
+export const VIRTUALIZED_TABLE_ROW_HEIGHT = 48;

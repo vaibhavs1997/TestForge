@@ -75,7 +75,7 @@ export const ExecutionWorkspace: React.FC<ExecutionWorkspaceProps> = ({ projectI
   const activeSub = subPath === '' || subPath === '/' ? '' : subPath;
 
   return (
-    <div className='flex h-full min-h-0 flex-col gap-4 px-4 py-6 lg:h-[calc(100vh-4rem)] lg:flex-row lg:overflow-hidden lg:px-8'>
+    <div className='flex h-full min-h-0 flex-col gap-4 px-4 py-6 lg:h-[calc(100vh-3.5rem)] lg:flex-row lg:overflow-hidden lg:px-8'>
       <aside className='flex w-full shrink-0 flex-col rounded-2xl border border-border bg-surface p-4 lg:h-full lg:w-64 lg:overflow-y-auto'>
         <div className='border-b border-border px-2 pb-4'>
           <div className='flex items-center gap-2 text-lg font-semibold text-text'>

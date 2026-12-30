@@ -304,7 +304,7 @@ export const MappingPage: React.FC<MappingPageProps> = ({ embedded = false }) =>
                 const lastUpdated = mapping.updatedAt ? new Date(mapping.updatedAt).toLocaleDateString() : 'Never';
                 
                 return (
-                  <tr key={mapping.id} className='border-b border-border last:border-b-0 hover:bg-surface/50'>
+                  <tr key={mapping.id} className='border-b border-border last:border-b-0 hover:bg-surface-secondary'>
                     <td className='px-4 py-3 font-medium'>{mapping.serviceId}</td>
                     <td className='px-4 py-3 text-text-secondary'>{mapping.operationId}</td>
                     <td className='px-4 py-3 font-mono text-xs'>{mapping.fieldPath}</td>

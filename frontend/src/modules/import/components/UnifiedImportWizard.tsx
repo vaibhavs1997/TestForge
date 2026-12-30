@@ -151,7 +151,7 @@ export const UnifiedImportWizard: React.FC = () => {
         </div>
 
         <div
-          className="rounded-lg border border-dashed border-border bg-surface/50 px-4 py-8 text-center"
+          className="rounded-lg border border-dashed border-border bg-surface px-4 py-8 text-center"
           onDragOver={(e) => {
             e.preventDefault();
           }}

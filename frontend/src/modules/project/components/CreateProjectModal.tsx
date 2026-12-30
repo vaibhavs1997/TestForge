@@ -97,6 +97,7 @@ export const CreateProjectModal = ({ open, onClose, onSave, existingProjects = [
               <X className='h-4 w-4' />
             </Button>
           </div>
+          <p className="text-support text-text-secondary">Start with a name. You can import an API and set up your test environment next.</p>
         </CardHeader>
         <form onSubmit={handleSubmit} noValidate>
           <CardContent className='space-y-4'>

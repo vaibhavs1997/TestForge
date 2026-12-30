@@ -1,7 +1,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { useParams } from 'react-router-dom';
+import { useLocation, useParams } from 'react-router-dom';
 import { projectStore } from '../../../store/projectStore';
 import { useEnvironments } from '../../environment/hooks/useEnvironments';
 import { useServices } from '../../api/hooks';
@@ -1792,7 +1792,8 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
   const lastHydrated = isHydratedForProject(hydratedProjectId, projectId);
   const [tokenNow, setTokenNow] = React.useState(() => Date.now());
   const [saveConfirmation, setSaveConfirmation] = React.useState('');
-  const [environmentManagerOpen, setEnvironmentManagerOpen] = React.useState(false);
+  const { state: navigationState } = useLocation();
+  const [environmentManagerOpen, setEnvironmentManagerOpen] = React.useState(navigationState?.openEnvironmentManager === true);
   const [environmentEditorOpen, setEnvironmentEditorOpen] = React.useState(false);
   const [environmentImportOpen, setEnvironmentImportOpen] = React.useState(false);
   const [environmentEditorTarget, setEnvironmentEditorTarget] = React.useState<EnvironmentDto | undefined>();

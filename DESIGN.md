@@ -19,6 +19,10 @@ The shell in `frontend/src/layouts` groups existing project routes under Overvie
 
 Use `lucide-react` icons, `aria-hidden` for decorative icons, semantic HTML, labels, keyboard focus rings, and reduced-motion media-query behavior. Prefer `cn` and existing semantic tokens over raw colors.
 
+## Projects and onboarding
+
+Projects defaults to a searchable list with optional grid view and user-scoped favorites stored in the browser. Keep project lifecycle changes in the action menu and confirmation dialogs. Overview highlights the next setup step until the first run. After that, show recent results and one priority action, with the checklist available under Project setup. Match reports to execution IDs.
+
 ## Avoid
 
 - New raw color, spacing, radius, or shadow systems that bypass CSS variables/Tailwind aliases.

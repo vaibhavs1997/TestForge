@@ -20,7 +20,7 @@ export const EndpointActionMenu: React.FC<EndpointActionMenuProps> = ({ endpoint
     const rect = trigger.getBoundingClientRect();
     const menuWidth = 148;
     setPosition({
-      top: rect.bottom + 4,
+      top: rect.bottom + 96 > window.innerHeight ? Math.max(8, rect.top - 92) : rect.bottom + 4,
       left: Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8)),
     });
   }, []);
@@ -61,7 +61,7 @@ export const EndpointActionMenu: React.FC<EndpointActionMenuProps> = ({ endpoint
       <button
         ref={triggerRef}
         type='button'
-        className='mr-2 flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-primary/40 bg-primary/10 text-primary transition hover:border-primary/70 hover:bg-primary/20 focus:outline-none focus:ring-2 focus:ring-primary/30'
+        className='flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-text-secondary transition hover:bg-surface-secondary hover:text-primary focus:outline-none focus:ring-2 focus:ring-primary/30'
         aria-label={`Actions for ${endpointName}`}
         aria-haspopup='menu'
         aria-expanded={open}

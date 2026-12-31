@@ -9,11 +9,22 @@ export interface MenuAction {
   disabled?: boolean;
 }
 
-export function ActionMenu({ actions, label = 'More options', children }: { actions: MenuAction[]; label?: string; children?: React.ReactNode }) {
+export function ActionMenu({ actions, label = 'More options', align = 'end', children }: { actions: MenuAction[]; label?: string; align?: 'auto' | 'end'; children?: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const id = useId();
+  const [alignLeft, setAlignLeft] = useState(false);
+  React.useLayoutEffect(() => {
+    if (!open || align !== 'auto') return;
+    const update = () => {
+      const rect = trigger.current?.getBoundingClientRect();
+      if (rect) setAlignLeft(rect.left < window.innerWidth - rect.right);
+    };
+    update();
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, [align, open]);
   const items = () => Array.from(root.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:enabled') ?? []);
   const dismiss = () => {
     setOpen(false);
@@ -52,7 +63,7 @@ export function ActionMenu({ actions, label = 'More options', children }: { acti
           "flex h-8 w-8 items-center justify-center rounded-lg text-text-secondary hover:bg-surface-secondary"}>
         {children ?? <MoreHorizontal size={18} />}
       </button>
-      {open && <div role="menu" id={id} aria-label={label} className="absolute right-0 top-full z-20 mt-1 w-max min-w-44 max-w-[85vw] rounded-lg border bg-surface p-1 shadow-lg">
+      {open && <div role="menu" id={id} aria-label={label} className={'absolute top-full z-20 mt-1 w-max min-w-44 max-w-[85vw] rounded-lg border bg-surface p-1 shadow-lg ' + (alignLeft ? 'left-0' : 'right-0')}>
         {actions.map(({ label: text, onSelect, icon: Icon, destructive, disabled }) =>
           <button key={text} type="button" role="menuitem" tabIndex={-1} disabled={disabled}
             className={'flex w-full items-center gap-2 rounded-md px-3 py-2 hover:bg-surface-secondary focus:bg-surface-secondary disabled:opacity-50 ' +

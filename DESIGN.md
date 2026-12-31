@@ -23,6 +23,10 @@ Use `lucide-react` icons, `aria-hidden` for decorative icons, semantic HTML, lab
 
 Projects defaults to a searchable list with optional grid view and user-scoped favorites stored in the browser. Keep project lifecycle changes in the action menu and confirmation dialogs. Overview highlights the next setup step until the first run. After that, show recent results and one priority action, with the checklist available under Project setup. Match reports to execution IDs.
 
+## API workspace
+
+Use the collapsible explorer to filter collections and session requests. Keep the selected environment, method, URL, Save and Send in view. Request controls group scripts, tests and runtime settings under More. Keep the test data toggle accessible when editor details are hidden. Inspect responses separately and offer secondary actions in the response menu. Bulk API deletion must retain its confirmation.
+
 ## Avoid
 
 - New raw color, spacing, radius, or shadow systems that bypass CSS variables/Tailwind aliases.

@@ -21,8 +21,9 @@ import {
   ChevronRight,
   FolderOpen,
   Globe,
-  Database,
-  ClipboardList,
+  Info,
+  PanelLeft,
+  Search,
   BookOpen,
   Activity,
   Layers3,
@@ -41,7 +42,9 @@ import { Button } from '../../../components/ui/Button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../../components/ui/Card';
 import { Badge } from '../../../components/ui/Badge';
 import { ProjectContextMissing } from '../../../components/shared/ProjectContextMissing';
-import { EmptyState } from '../../../components/ui/EmptyState';
+import { ActionMenu } from '../../../components/ui/ActionMenu';
+import { RequestControls, type RequestTab } from '../components/RequestControls';
+import { RequestDetails } from '../components/RequestDetails';
 import { JsonViewer } from '../../../components/shared/JsonViewer';
 import { ConfirmDialog } from '../../../components/shared/ConfirmDialog';
 import { EntityDialog } from '../../../components/dialogs/EntityDialog';
@@ -1733,7 +1736,8 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
     removeAsync: removeManagedEnvironment,
   } = useEnvironments(projectId);
   const [searchTerm, setSearchTerm] = React.useState('');
-  const searchInputRef = React.useRef<HTMLInputElement>(null);
+  const [explorerOpen, setExplorerOpen] = React.useState(() => window.innerWidth >= 1024);
+  const [detailsOpen, setDetailsOpen] = React.useState(false);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const binaryFileInputRef = React.useRef<HTMLInputElement>(null);
   const saveConfirmationTimerRef = React.useRef<number | null>(null);
@@ -1771,9 +1775,9 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
   const [responseTab, setResponseTab] = React.useState<ResponseTab>('response');
   const [responseBodyView, setResponseBodyView] = React.useState<ResponseBodyView>('pretty');
   const [bottomTab, setBottomTab] = React.useState<BottomTab>('related');
-  const [requestTab, setRequestTab] = React.useState<'params' | 'headers' | 'authorization' | 'body' | 'scripts' | 'tests' | 'settings'>('params');
+  const [requestTab, setRequestTab] = React.useState<RequestTab>('params');
   const [authorizationExpanded, setAuthorizationExpanded] = React.useState(false);
-  const [methodMenuOpen, setMethodMenuOpen] = React.useState(false);
+  const [editorOpen, setEditorOpen] = React.useState(true);
   const [environmentMenuOpen, setEnvironmentMenuOpen] = React.useState(false);
   const environmentMenuButtonRef = React.useRef<HTMLButtonElement>(null);
   const environmentMenuRef = React.useRef<HTMLDivElement>(null);
@@ -2072,17 +2076,6 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
     setResponse(key ? responseCache[key] ?? emptyResponseState() : emptyResponseState());
   }, [selection, responseCache, lastHydrated]);
 
-  React.useEffect(() => {
-    const listener = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault();
-        searchInputRef.current?.focus();
-      }
-    };
-    window.addEventListener('keydown', listener);
-    return () => window.removeEventListener('keydown', listener);
-  }, []);
-
   const apiCollections = React.useMemo(
     () => importedArtifacts.filter((item): item is ImportedApiCollection => item.kind === 'api'),
     [importedArtifacts],
@@ -2226,11 +2219,7 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
     return savedRequests.filter((item) => `${item.draft.name} ${item.draft.method} ${item.draft.url}`.toLowerCase().includes(term));
   }, [savedRequests, searchTerm]);
 
-  const visibleEnvironments = React.useMemo(() => {
-    const term = searchTerm.trim().toLowerCase();
-    if (!term) return environments;
-    return environments.filter((env) => `${env.name} ${Object.entries(env.variables).map(([k, v]) => `${k} ${v}`).join(' ')}`.toLowerCase().includes(term));
-  }, [environments, searchTerm]);
+
   const managedEnvironmentList = React.useMemo(() => {
     const term = environmentSearch.trim().toLowerCase();
     return managedEnvironments.filter((environment) => `${environment.name} ${environment.description || ''}`.toLowerCase().includes(term));
@@ -2298,6 +2287,8 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
   }, [draft, selection]);
 
   const setSelectedSelection = (next: SelectionState | null, nextDraft: RequestDraft) => {
+    setEditorOpen(true);
+    if (window.innerWidth < 1024) setExplorerOpen(false);
     setSelection(next);
     setDraft(nextDraft);
     setActiveRequestLog(`${nextDraft.method} ${nextDraft.url}`);
@@ -2322,6 +2313,7 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
   };
 
   const createNewRequest = () => {
+    setSearchTerm('');
     const record: ManualRequestRecord = {
       id: makeId('manual'),
       draft: sanitizeDraftForStorage(createDraft()),
@@ -3035,34 +3027,8 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
     }
   };
 
-  const clearSavedRequests = () => {
-    setSavedRequests([]);
-    setActiveRequestLog('Cleared saved requests');
-  };
-
-  const clearManualRequests = () => {
-    setManualRequests([]);
-    setActiveRequestLog('Cleared manual requests');
-  };
-
-  const removeItem = (kind: 'manual' | 'saved', id: string) => {
-    if (kind === 'manual') {
-      setManualRequests((current) => current.filter((item) => item.id !== id));
-      if (selection?.kind === 'manual' && selection.id === id) {
-        setSelection(null);
-        setDraft(createDraft());
-      }
-    } else {
-      setSavedRequests((current) => current.filter((item) => item.id !== id));
-      if (selection?.kind === 'saved' && selection.id === id) {
-        setSelection(null);
-        setDraft(createDraft());
-      }
-    }
-  };
-
   const toggleCollection = (collectionId: string) => {
-    setExpandedCollections((current) => ({ ...current, [collectionId]: !current[collectionId] }));
+    setExpandedCollections((current) => ({ ...current, [collectionId]: current[collectionId] === false }));
   };
 
   const toggleFolder = (folderId: string) => {
@@ -3572,21 +3538,21 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
   const selectedItemDescription = selectedApiEndpoint?.description
     || selectedManualRecord?.draft.name
     || selectedSavedRecord?.draft.name
-    || 'Choose a request from the explorer or create a new one.';
+    || '';
 
-  const responseBodyDisplay = React.useMemo(() => {
-    if (responseBodyView === 'raw') return response.body;
-    if (response.isJson) return response.body;
-    return response.body;
-  }, [response.body, response.isJson, responseBodyView]);
 
-  const explorerTabCounts = {
-    imported: apiCollections.reduce((sum, item) => sum + item.endpoints.length, 0),
-    manual: manualRequests.length,
-    saved: savedRequests.length,
-    env: environments.length,
-  };
+  const sessionRequests = [
+    ...visibleManualRequests.filter(item => !item.backendOperationId).map(item => ({ item, select: () => selectManualRequest(item) })),
+    ...visibleSavedRequests.map(item => ({ item, select: () => selectSavedRequest(item) })),
+  ];
+  const endpointCount = visibleApiCollections.reduce((sum, item) => sum + item.endpoints.length, 0);
 
+  React.useEffect(() => {
+    if (searchTerm.trim()) {
+      setExpandedCollections({});
+      setExpandedFolders({});
+    }
+  }, [searchTerm]);
   const currentRequestInfo = [
     `${draft.method}`,
     draft.name,
@@ -3594,48 +3560,28 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
   ];
 
   return (
-    <div className='api-execution relative min-h-full bg-background text-sm text-text'>
-      <div className='pointer-events-none absolute inset-0 opacity-60'>
-        <div className='absolute -left-24 top-24 h-72 w-72 rounded-full bg-cyan-500/10 blur-3xl' />
-        <div className='absolute right-0 top-0 h-80 w-80 rounded-full bg-blue-500/10 blur-3xl' />
-        <div className='absolute bottom-0 left-1/3 h-72 w-72 rounded-full bg-fuchsia-500/10 blur-3xl' />
-      </div>
-
-      <div className='relative mx-auto max-w-[1600px] px-4 pb-5 sm:px-6 lg:px-8' style={{ paddingTop: '24px' }}>
-        <div className='mb-4 p-0'>
-          <div className='relative z-50 flex justify-end'>
-            <div className='flex flex-nowrap items-center justify-end gap-3 overflow-x-auto scrollbar-none pb-1'>
-              {selectedEnvironment && (
-                <div className='mr-auto flex flex-nowrap items-center gap-2'>
-                  <div className='flex h-11 items-center rounded-lg border border-border bg-background/40 px-4 text-sm font-medium text-text'>
-                    Environment active
-                  </div>
-                  <div className='flex h-11 items-center rounded-lg border border-border bg-background/40 px-4 text-sm font-medium text-text'>
-                    {selectedEnvironment.name}
-                  </div>
-                </div>
-              )}
-              <Button type='button' variant='outline' className='h-11 w-44 border-border bg-background/40 px-4 text-sm font-medium text-text' onClick={() => fileInputRef.current?.click()}>
-                <UploadCloud className='mr-2 h-4 w-4' />
-                Import API
-              </Button>
-              <Button type='button' variant='outline' className='h-11 w-44 border-border bg-background/40 px-4 text-sm font-medium text-text' onClick={createNewRequest}>
-                <Plus className='mr-2 h-4 w-4' />
-                New Request
-              </Button>
-              <div className='relative z-50 w-44'>
+    <div className="api-execution min-h-full bg-background text-sm text-text">
+      <div className="mx-auto max-w-[1680px] px-4 py-5 sm:px-6">
+        <div className="relative z-50 mb-4 flex flex-wrap items-center gap-2">
+          <h1 className="mr-auto">APIs</h1>
+          <button type="button" className="flex h-10 items-center gap-2 rounded-lg border bg-surface px-3 hover:bg-surface-secondary"
+            aria-pressed={explorerOpen} aria-expanded={explorerOpen} aria-controls="api-explorer" onClick={() => setExplorerOpen(!explorerOpen)}>
+            <PanelLeft size={16} /> Explorer
+          </button>
+          <div className="flex items-center gap-2">
+            <div className="relative w-[min(14rem,55vw)]">
                 <button
                   ref={environmentMenuButtonRef}
                   type='button'
                   onClick={() => setEnvironmentMenuOpen((current) => !current)}
-                  className='flex h-11 w-full items-center justify-between rounded-lg border border-violet-400/30 bg-violet-400/10 px-4 text-left text-sm font-medium text-primary outline-none transition-colors hover:bg-violet-400/15 focus:border-violet-300/60'
+                  className='flex h-10 w-full items-center gap-2 rounded-lg border bg-surface px-3 text-left font-medium hover:bg-surface-secondary'
                   aria-expanded={environmentMenuOpen}
                   aria-haspopup='listbox'
                   aria-label='Select environment'
-                  title='Select environment for request execution'
+                  title={selectedEnvironment?.name || 'Select environment for request execution'}
                 >
-                  <span className='truncate'>{selectedEnvironment?.name ?? (environmentToken ? 'Default environment' : 'No environment')}</span>
-                  <ChevronDown className={`ml-2 h-4 w-4 shrink-0 transition-transform ${environmentMenuOpen ? 'rotate-180' : ''}`} />
+                  <Globe size={16} className='shrink-0 text-primary' /><span className='flex-1 truncate'>{selectedEnvironment?.name ?? (environmentToken ? 'Default environment' : 'No environment')}</span>
+                  <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${environmentMenuOpen ? 'rotate-180' : ''}`} />
                 </button>
                 {environmentMenuOpen && typeof document !== 'undefined' && createPortal(
                   <div
@@ -3675,17 +3621,20 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
                   document.body,
                 )}
               </div>
-              <Button type='button' variant='outline' className='h-11 border-border bg-background/40 px-4 text-sm font-medium text-text' onClick={() => setEnvironmentManagerOpen(true)}>
-                <Settings2 className='mr-2 h-4 w-4' />
-                Manage environments
-              </Button>
-              <Button type='button' variant='outline' className='h-11 w-44 border-error/30 bg-error/10 px-4 text-sm font-medium text-error hover:bg-error/20 disabled:border-border disabled:bg-background/40 disabled:text-text-secondary disabled:opacity-100' onClick={() => setApiDeleteConfirmOpen(true)} disabled={importedArtifacts.filter((item) => item.kind === 'api').length === 0}>
-                <Trash2 className='mr-2 h-4 w-4' />
-                Delete APIs
-              </Button>
-            </div>
+            <button type="button" aria-label="Manage environments" title="Manage environments"
+              onClick={() => setEnvironmentManagerOpen(true)} className="rounded-lg border bg-surface p-2.5 hover:bg-surface-secondary">
+              <Settings2 size={18} />
+            </button>
           </div>
-
+          <ActionMenu label="API workspace actions" actions={[
+            { label: 'Import API', icon: UploadCloud, onSelect: () => fileInputRef.current?.click() },
+            { label: 'Expand collections', icon: ChevronDown, disabled: !apiCollections.length,
+              onSelect: () => { setExpandedCollections({}); setExpandedFolders({}); setExplorerOpen(true); } },
+            { label: 'Collapse collections', icon: ChevronRight, disabled: !apiCollections.length,
+              onSelect: () => { setExpandedCollections(Object.fromEntries(apiCollections.map(c => [c.id, false]))); setExplorerOpen(true); } },
+            { label: 'Delete APIs', icon: Trash2, destructive: true, disabled: !apiCollections.length,
+              onSelect: () => setApiDeleteConfirmOpen(true) },
+          ]} />
           <input
             ref={fileInputRef}
             type='file'
@@ -3696,6 +3645,7 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
               const files = event.target.files;
               if (!files?.length) return;
               setApiImportError('');
+              setSearchTerm('');
               setApiImportFiles(Array.from(files));
               event.target.value = '';
             }}
@@ -3703,48 +3653,69 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
 
         </div>
 
-        <div className='grid items-start gap-4 lg:h-[calc(100vh-172px)] lg:items-stretch lg:grid-cols-[minmax(340px,0.3fr)_minmax(0,0.7fr)]'>
-          <Card className='flex min-h-0 flex-col overflow-hidden border-border bg-surface text-text lg:h-full'>
-            <CardHeader className='pb-4'>
-              <div className='flex items-center justify-between'>
-                <CardTitle className='text-base text-text'>API Explorer</CardTitle>
+        <div className={'grid items-start gap-4 ' + (explorerOpen ? 'lg:grid-cols-[minmax(250px,26%)_minmax(0,1fr)]' : 'grid-cols-1')}>
+          <aside id="api-explorer" aria-label="API Explorer" hidden={!explorerOpen}
+            className="min-w-0 rounded-lg border bg-surface lg:sticky lg:top-4">
+            <div className="space-y-3 border-b p-4">
+              <div className="flex items-center justify-between gap-2">
+                <h2>Explorer</h2>
+                <button type="button" className="inline-flex items-center gap-1 rounded-md px-2 py-1.5 font-medium text-primary hover:bg-selected"
+                  onClick={() => fileInputRef.current?.click()}><UploadCloud size={16} />Import API</button>
               </div>
-            </CardHeader>
-            <CardContent className='min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain scrollbar-none'>
-              <section className='rounded-2xl border border-border bg-surface p-3'>
-                <div className='mb-3 flex items-center justify-between'>
-                  <div className='flex items-center gap-2'>
-                    <FolderOpen className='h-4 w-4 text-cyan-300' />
-                    <span className='font-medium text-text'>Imported APIs</span>
-                  </div>
-                  <Badge variant='outline' className='border-border bg-background/40 text-text'>{explorerTabCounts.imported}</Badge>
+              <div className="relative">
+                <Search size={15} className="pointer-events-none absolute left-3 top-3 text-text-secondary" />
+                <input type="search" aria-label="Filter requests" placeholder="Filter requests" title="Filter by name, path or method"
+                  autoComplete="off" value={searchTerm} onChange={e => setSearchTerm(e.target.value)}
+                  className="w-full rounded-lg border bg-background pl-9 pr-2 text-support" />
+              </div>
+            </div>
+            <div className="max-h-[38dvh] space-y-3 overflow-y-auto overscroll-contain p-3 lg:max-h-[max(12rem,calc(100dvh-300px))]">
+              {sessionRequests.length > 0 && (
+                <section aria-label="Session requests" className="space-y-1 border-b pb-2">
+                  <p className="px-2 text-xs font-medium text-text-secondary">This session</p>
+                  {sessionRequests.map(({ item, select }, index) => (
+                    <button type="button" key={item.id} aria-pressed={selection?.id === item.id}
+                      className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left hover:bg-surface-secondary aria-pressed:bg-selected"
+                      onClick={() => { if (selection?.id !== item.id) select(); }}>
+                      <span className={httpMethodTextClass(item.draft.method)}>{item.draft.method}</span>
+                      <span className="truncate text-support">{item.draft.name === 'New Request' ? 'Draft ' + (sessionRequests.length - index) : item.draft.name}</span>
+                    </button>
+                  ))}
+                </section>
+              )}
+              <section aria-label="Collections">
+                <div className="mb-2 flex items-center justify-between px-2 text-support font-medium text-text-secondary">
+                  <span>Collections</span>
+                  <span>{endpointCount} {endpointCount === 1 ? 'endpoint' : 'endpoints'}</span>
                 </div>
                 <div className='space-y-2'>
                   {visibleApiCollections.length > 0 ? visibleApiCollections.map((collection) => {
                     const expanded = expandedCollections[collection.id] !== false;
                     return (
-                      <div key={collection.id} className='rounded-2xl border border-border bg-background/40'>
+                      <div key={collection.id} className='rounded-lg'>
                         <button
                           type='button'
-                          className='flex w-full items-center justify-between gap-3 px-3 py-2 text-left'
+                          className='flex w-full items-center justify-between gap-2 px-2 py-2 text-left hover:bg-surface-secondary'
+                          aria-expanded={expanded}
                           onClick={() => toggleCollection(collection.id)}
                         >
                           <div className='min-w-0'>
                             <div className='truncate text-sm font-semibold text-text'>{collection.name}</div>
-                            <div className='text-xs text-text-secondary'>{collection.endpoints.length} endpoints</div>
+                            <div className='text-xs text-text-secondary'>{collection.endpoints.length} {collection.endpoints.length === 1 ? 'endpoint' : 'endpoints'}</div>
                           </div>
                           {expanded ? <ChevronDown className='h-4 w-4 text-text-secondary' /> : <ChevronRight className='h-4 w-4 text-text-secondary' />}
                         </button>
                         {expanded && (
-                          <div className='border-t border-border p-2'>
+                          <div className='pl-1'>
                             {groupEndpointsByFolder(collection.endpoints, collection.name).map(([folder, endpoints]) => (
                               <div key={folder} className='mb-3 last:mb-0'>
                                 <button
                                   type='button'
-                                  className='mb-1 flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-xs font-semibold uppercase tracking-[0.12em] text-text-secondary hover:bg-background/40 hover:text-text'
+                                  className='mb-1 flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-xs font-medium text-text-secondary hover:bg-background/40 hover:text-text'
+                                  aria-expanded={expandedFolders[`${collection.id}:${folder}`] !== false}
                                   onClick={() => toggleFolder(`${collection.id}:${folder}`)}
                                 >
-                                  <FolderOpen className='h-3.5 w-3.5 text-cyan-300' />
+                                  <FolderOpen className='h-3.5 w-3.5 text-text-secondary' />
                                   <span className='truncate'>{folder}</span>
                                   <span className='ml-auto'>{endpoints.length}</span>
                                   {expandedFolders[`${collection.id}:${folder}`] === false ? <ChevronRight className='h-3.5 w-3.5' /> : <ChevronDown className='h-3.5 w-3.5' />}
@@ -3755,17 +3726,19 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
                                     <div
                                       key={endpoint.id}
                                       className={`mb-1 flex w-full items-center rounded-xl transition-colors last:mb-0 ${
-                                        active ? 'bg-primary/15 text-primary' : 'hover:bg-background/40 text-text'
+                                        active ? 'bg-selected text-primary' : 'hover:bg-background/40 text-text'
                                       }`}
                                     >
                                       <button
                                         type='button'
+                                        aria-pressed={active}
+                                        title={endpoint.method + ' ' + endpoint.path}
                                         onClick={() => selectApiEndpoint(collection, endpoint)}
-                                        className='flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left'
+                                        className='flex min-w-0 flex-1 items-center gap-2 px-2 py-2 text-left'
                                       >
                                         <Badge variant='outline' className={`border-border bg-background/40 text-xs ${httpMethodTextClass(endpoint.method)}`}>{endpoint.method}</Badge>
                                         <div className='min-w-0'>
-                                          <div className='truncate text-xs font-medium'>{endpoint.name}</div>
+                                          <div className='truncate text-support font-medium'>{endpoint.name}</div>
                                         </div>
                                       </button>
                                       <EndpointActionMenu
@@ -3783,203 +3756,48 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
                       </div>
                     );
                   }) : (
-                    <EmptyState
-                      className='py-8'
-                      icon={<UploadCloud className='h-10 w-10' />}
-                      iconLabel='No imported APIs'
-                      title='No APIs imported'
-                      description='Import an OpenAPI, Swagger or Postman file to populate the explorer.'
-                    />
-                  )}
-                </div>
-              </section>
-
-              {false && <>
-              <section className='rounded-2xl border border-border bg-surface p-3'>
-                <div className='mb-3 flex items-center justify-between'>
-                  <div className='flex items-center gap-2'>
-                    <ClipboardList className='h-4 w-4 text-emerald-300' />
-                    <span className='font-medium text-text'>Manual Requests</span>
-                  </div>
-                  <div className='flex items-center gap-2'>
-                    <Badge variant='outline' className='border-border bg-background/40 text-text'>{explorerTabCounts.manual}</Badge>
-                    <button type='button' className='rounded-lg p-1 text-text-secondary hover:bg-background/40 hover:text-text' onClick={createNewRequest}><Plus className='h-4 w-4' /></button>
-                    <button type='button' className='rounded-lg p-1 text-text-secondary hover:bg-background/40 hover:text-text' onClick={clearManualRequests}><Trash2 className='h-4 w-4' /></button>
-                  </div>
-                </div>
-                <div className='space-y-2'>
-                  {visibleManualRequests.length > 0 ? visibleManualRequests.map((item) => {
-                    const active = selection?.kind === 'manual' && selection.id === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type='button'
-                        onClick={() => selectManualRequest(item)}
-                        className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left transition-colors ${
-                          active ? 'bg-primary/15 text-primary' : 'hover:bg-background/40 text-text'
-                        }`}
-                      >
-                        <div className='min-w-0'>
-                          <div className='truncate text-sm font-medium'>{item.draft.name}</div>
-                          <div className='truncate text-xs text-text-secondary'>{item.draft.method} · {item.draft.url}</div>
-                        </div>
-                        <button type='button' className='rounded-lg p-1 text-text-secondary hover:bg-background/40 hover:text-text' onClick={(e) => { e.stopPropagation(); removeItem('manual', item.id); }}>
-                          <X className='h-4 w-4' />
-                        </button>
-                      </button>
-                    );
-                  }) : (
-                    <p className='px-1 py-2 text-xs text-text-secondary'>No manual requests yet. Create one with New Request.</p>
-                  )}
-                </div>
-              </section>
-
-              <section className='rounded-2xl border border-border bg-surface p-3'>
-                <div className='mb-3 flex items-center justify-between'>
-                  <div className='flex items-center gap-2'>
-                    <Save className='h-4 w-4 text-blue-300' />
-                    <span className='font-medium text-text'>Saved Requests</span>
-                  </div>
-                  <div className='flex items-center gap-2'>
-                    <Badge variant='outline' className='border-border bg-background/40 text-text'>{explorerTabCounts.saved}</Badge>
-                    <button type='button' className='rounded-lg p-1 text-text-secondary hover:bg-background/40 hover:text-text' onClick={clearSavedRequests}><Trash2 className='h-4 w-4' /></button>
-                  </div>
-                </div>
-                <div className='space-y-2'>
-                  {visibleSavedRequests.length > 0 ? visibleSavedRequests.map((item) => {
-                    const active = selection?.kind === 'saved' && selection.id === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type='button'
-                        onClick={() => selectSavedRequest(item)}
-                        className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left transition-colors ${
-                          active ? 'bg-primary/15 text-primary' : 'hover:bg-background/40 text-text'
-                        }`}
-                      >
-                        <div className='min-w-0'>
-                          <div className='truncate text-sm font-medium'>{item.draft.name}</div>
-                          <div className='truncate text-xs text-text-secondary'>{item.draft.method} · {item.draft.url}</div>
-                        </div>
-                        <button type='button' className='rounded-lg p-1 text-text-secondary hover:bg-background/40 hover:text-text' onClick={(e) => { e.stopPropagation(); removeItem('saved', item.id); }}>
-                          <X className='h-4 w-4' />
-                        </button>
-                      </button>
-                    );
-                  }) : (
-                    <p className='px-1 py-2 text-xs text-text-secondary'>Saved requests will appear here.</p>
-                  )}
-                </div>
-              </section>
-
-              <section className='rounded-2xl border border-border bg-surface p-3'>
-                <div className='mb-3 flex items-center justify-between'>
-                  <div className='flex items-center gap-2'>
-                    <Globe className='h-4 w-4 text-violet-300' />
-                    <span className='font-medium text-text'>Environments</span>
-                  </div>
-                  <Badge variant='outline' className='border-border bg-background/40 text-text'>{explorerTabCounts.env}</Badge>
-                </div>
-                <div className='space-y-2'>
-                  {visibleEnvironments.length > 0 ? visibleEnvironments.map((env) => {
-                    const active = activeEnvironmentId === env.id;
-                    return (
-                      <button
-                        key={env.id}
-                        type='button'
-                        onClick={() => { void selectEnvironment(env.id); }}
-                        className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left transition-colors ${
-                          active ? 'bg-primary/15 text-primary' : 'hover:bg-background/40 text-text'
-                        }`}
-                      >
-                        <div className='min-w-0'>
-                          <div className='truncate text-sm font-medium'>{env.name}</div>
-                          <div className='truncate text-xs text-text-secondary'>{Object.keys(env.variables).length} variables</div>
-                        </div>
-                        <Badge variant='outline' className='border-border bg-background/40 text-xs text-text'>ENV</Badge>
-                      </button>
-                    );
-                  }) : (
-                    <p className='px-1 py-2 text-xs text-text-secondary'>Import `.env` files to see them here.</p>
-                  )}
-                </div>
-              </section>
-
-              <section className='rounded-2xl border border-border bg-surface p-3'>
-                <div className='mb-3 flex items-center justify-between'>
-                  <div className='flex items-center gap-2'>
-                    <Database className='h-4 w-4 text-warning' />
-                    <span className='font-medium text-text'>Unknown / raw</span>
-                  </div>
-                  <Badge variant='outline' className='border-border bg-background/40 text-text'>{unknownImports.length}</Badge>
-                </div>
-                <div className='space-y-2 text-xs text-text-secondary'>
-                  {unknownImports.length > 0 ? unknownImports.map((item) => (
-                    <div key={item.id} className='rounded-xl border border-border bg-background/40 p-2'>
-                      <div className='font-medium text-text'>{item.name}</div>
-                      <div>{item.summary}</div>
+                    <div className="px-2 py-4 text-support text-text-secondary">
+                      {searchTerm.trim() ? 'No matching endpoints.' : 'Import an API definition or create a request to get started.'}
                     </div>
-                  )) : <p>Raw files will appear here if they are not recognized as API or environment files.</p>}
+                  )}
                 </div>
               </section>
-              </>}
-            </CardContent>
-          </Card>
+            </div>
+          </aside>
 
-          <div className='flex min-h-0 flex-col gap-4 lg:h-full'>
-            <Card className='relative z-40 overflow-visible border-border bg-surface text-text'>
-              <CardHeader className='pb-3'>
-                <div className='flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between'>
+          <div className="min-w-0 space-y-4">
+            <Card className="relative z-20 min-w-0">
+              <CardHeader className="gap-3 p-4 pb-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="min-w-0 flex-1 truncate" title={selectedApiEndpoint?.name || draft.name}>{selectedApiEndpoint?.name || (draft.name === 'New Request' ? 'Request' : draft.name) || 'Request'}</h2>
+                  <button type="button" className="rounded-md p-2 text-text-secondary hover:bg-surface-secondary"
+                    aria-label="Request details" title="Request details" onClick={() => setDetailsOpen(true)}><Info size={17} /></button>
+                  <Button size="sm" variant="outline" onClick={createNewRequest}><Plus size={15} className="mr-1" />New Request</Button>
+                </div>
+                <div className='flex flex-col gap-3 sm:flex-row sm:items-center'>
                   <div className='min-w-0 flex-1'>
                     <div className={`flex w-full min-w-0 items-center rounded-xl border bg-surface ${
                       missingUrlVariables.length > 0
                         ? 'border-border'
                         : hasResolvedUrlVariables
-                          ? 'border-emerald-400/60 bg-emerald-400/5 shadow-[0_0_0_1px_rgba(52,211,153,0.12)]'
-                          : 'border-white/20'
+                          ? 'border-success'
+                          : 'border-border'
                     }`}>
-                      <div className='relative shrink-0 border-r border-border'>
-                        <button
-                          type='button'
-                          onClick={() => setMethodMenuOpen((current) => !current)}
-                          className={`flex h-12 w-28 items-center justify-between gap-2 px-4 text-left text-sm font-semibold outline-none hover:bg-background/40 ${httpMethodTextClass(draft.method)}`}
-                          aria-expanded={methodMenuOpen}
-                          aria-haspopup='listbox'
-                          aria-label='Request method'
-                        >
-                          {draft.method}
-                          <ChevronDown className={`h-4 w-4 transition-transform ${methodMenuOpen ? 'rotate-180' : ''}`} />
-                        </button>
-                        {methodMenuOpen && (
-                          <div className='absolute left-0 top-full z-30 mt-1 w-28 overflow-hidden rounded-lg border border-border bg-surface shadow-xl' role='listbox'>
-                            {HTTP_METHODS.map((method) => (
-                              <button
-                                key={method}
-                                type='button'
-                                role='option'
-                                aria-selected={draft.method === method}
-                                onClick={() => {
-                                  setDraft((current) => ({ ...current, method }));
-                                  setMethodMenuOpen(false);
-                                }}
-                                className={`block w-full px-4 py-2 text-left text-sm font-medium hover:bg-background/60 ${draft.method === method ? 'bg-background/60' : ''} ${httpMethodTextClass(method)}`}
-                              >
-                                {method}
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                      </div>
+                      <select aria-label="Request method" value={draft.method}
+                        onChange={event => { const method = event.target.value as HttpMethod; setDraft(current => ({ ...current, method })); }}
+                        className={'h-10 w-24 shrink-0 rounded-l-lg border-r px-2 font-semibold ' + httpMethodTextClass(draft.method)}>
+                        {HTTP_METHODS.map(method => <option key={method}>{method}</option>)}
+                      </select>
                       <input
                         value={draft.url}
                         onChange={(event) => setDraft((current) => ({ ...current, url: event.target.value }))}
-                        className={`h-12 min-w-0 flex-1 bg-transparent px-4 text-sm outline-none placeholder:text-text-secondary ${missingUrlVariables.length > 0 ? 'text-text-secondary' : 'text-text'}`}
+                        className={`h-10 min-w-0 flex-1 bg-transparent px-2 text-sm outline-none placeholder:text-text-secondary ${missingUrlVariables.length > 0 ? 'text-text-secondary' : 'text-text'}`}
                         placeholder='Enter request URL'
                         aria-label='Request URL'
                         title={urlVariablePreview || 'No environment variables in this URL'}
                       />
                       {urlTemplateVariables.length > 0 && (
-                        <span className={`mr-3 shrink-0 rounded-full px-2 py-1 text-xs font-semibold uppercase tracking-[0.12em] ${
+                        <span className={`mr-1 shrink-0 rounded-md px-1 py-1 text-xs font-medium ${
                           missingUrlVariables.length > 0 ? 'bg-background/60 text-text-secondary' : 'bg-success/15 text-success'
                         }`} title={missingUrlVariables.length > 0 ? `Missing environment variables: ${missingUrlVariables.join(', ')}` : 'Environment variables resolved'}>
                           {missingUrlVariables.length > 0 ? 'Inactive' : 'Active'}
@@ -3988,62 +3806,30 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
                     </div>
                   </div>
                   <div className='flex flex-wrap items-center gap-2'>
-                    {saveConfirmation && (
-                      <span role='status' className='rounded-lg border border-success/25 bg-success/10 px-3 py-2 text-xs font-medium text-success'>
-                        {saveConfirmation}
-                      </span>
-                    )}
-                    <Button type='button' variant='outline' className='border-border bg-background/40 text-text' onClick={saveCurrentRequest}>
+                    <Button type='button' variant='outline' className='border-border bg-surface text-text' onClick={saveCurrentRequest}>
                       <Save className='mr-2 h-4 w-4' />
                       Save
                     </Button>
-                    <Button type='button' onClick={() => void executeRequest()} loading={loading} disabled={missingUrlVariables.length > 0} title={missingUrlVariables.length > 0 ? `Select an environment that provides: ${missingUrlVariables.join(', ')}` : undefined}>
+                    <Button type='button' onClick={() => { setResponseTab('response'); void executeRequest(); }} loading={loading} disabled={missingUrlVariables.length > 0} title={missingUrlVariables.length > 0 ? `Select an environment that provides: ${missingUrlVariables.join(', ')}` : undefined}>
                       <Send className='mr-2 h-4 w-4' />
                       Send
                     </Button>
                   </div>
                 </div>
               </CardHeader>
-              <CardContent className='space-y-4'>
-                <div className='flex flex-wrap gap-2 rounded-2xl border border-border bg-surface p-2'>
-                  {(['params', 'headers', 'authorization', 'body', 'scripts', 'tests', 'settings'] as const).map((tab) => (
-                    <React.Fragment key={tab}>
-                    <button
-                      type='button'
-                      onClick={() => setRequestTab(tab)}
-                      className={`rounded-xl px-3 py-2 text-sm transition-colors ${
-                        requestTab === tab ? 'bg-primary/15 text-primary' : 'text-text-secondary hover:bg-background/40 hover:text-text'
-                      }`}
-                    >
-                      {tab.charAt(0).toUpperCase() + tab.slice(1)}
-                    </button>
-                    {tab === 'settings' && (
-                      <label className={`ml-1 flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium transition-colors ${useTestData ? 'border-primary/40 bg-primary/10 text-primary' : 'border-border text-text-secondary'}`} title={useTestData ? 'Configured Test Data rules will replace matching request values for this execution.' : 'The request will use the values currently in the editor.'}>
-                        <input type='checkbox' checked={useTestData} onChange={(event) => setUseTestData(event.target.checked)} aria-label='Use Test Data for this request' className='h-4 w-4 accent-primary' />
-                        Use Test Data
-                      </label>
-                    )}
-                    </React.Fragment>
-                  ))}
-                </div>
+              <CardContent className="space-y-3 p-4 pt-0">
+                {saveConfirmation && <p role="status" className="break-words text-support text-text-secondary">
+                  {activeRequestLog.startsWith('Saved locally,') ? activeRequestLog : saveConfirmation}
+                </p>}
+                {missingUrlVariables.length > 0 && <p role="status" className="break-words text-support text-warning">
+                  Missing environment variables: {missingUrlVariables.join(', ')}
+                </p>}
+                <RequestControls selected={editorOpen ? requestTab : undefined} select={tab => { setEditorOpen(true); setRequestTab(tab); }}
+                  useTestData={useTestData} setUseTestData={setUseTestData} />
+                <div hidden={!editorOpen} id="request-options">
                 {requestTab === 'params' && (
                   <div className='space-y-4'>
-                    <section className='rounded-2xl border border-primary/30 bg-primary/5 p-4'>
-                      <div className='flex flex-wrap items-center justify-between gap-2'>
-                        <div><h3 className='font-medium text-text'>Field Data classification</h3><p className='text-xs text-text-secondary'>Configure the normal execution source for this request field. Rules are shared with Test Data.</p></div>
-                        <Badge variant='outline'>{selectedApiEndpoint ? `${draft.method} ${selectedApiEndpoint.path}` : 'Manual request'}</Badge>
-                      </div>
-                      {classifiedFields.length === 0 ? <p className='mt-3 text-sm text-text-secondary'>Add a body, query, path, or header field to classify it.</p> : <div className='mt-3 grid gap-3 md:grid-cols-[minmax(0,1fr)_180px_minmax(0,1fr)_auto]'>
-                        <select value={selectedFieldKey} onChange={(event) => setSelectedFieldKey(event.target.value)} className='h-10 rounded-xl border border-border bg-background/80 px-3 text-sm text-text outline-none' aria-label='Select request field'>
-                          <option value=''>Select a request field</option>{classifiedFields.map((field) => <option key={`${field.location}|${field.path}`} value={`${field.location}|${field.path}`}>{field.path} · {field.location.toLowerCase()}</option>)}
-                        </select>
-                        {selectedField && <div className='rounded-xl border border-border bg-background/50 px-3 py-2 text-xs text-text-secondary'><span className='font-medium text-text'>{selectedFieldRule?.required ? 'REQUIRED' : 'OPTIONAL'}</span> · {selectedField.type}<br />{draft.method} {selectedApiEndpoint?.path || 'manual request'}</div>}
-                        {selectedField && <select value={fieldSource} onChange={(event) => setFieldSource(event.target.value as ApiFieldSource)} className='h-10 rounded-xl border border-border bg-background/80 px-3 text-sm text-text outline-none' aria-label='Field value source'><option value='DYNAMIC'>Dynamic</option><option value='STATIC'>Static</option><option value='DATASET'>Dataset</option><option value='ENVIRONMENT'>Environment</option><option value='SECRET'>Secret</option><option value='LINKED'>Linked</option><option value='RUNTIME'>Runtime</option></select>}
-                        {selectedField && <Button type='button' size='sm' onClick={() => void saveFieldClassification()}>Save</Button>}
-                      </div>}
-                      {selectedField && <div className='mt-3 flex flex-wrap items-center gap-2'>{fieldSource === 'DYNAMIC' && <><select value={fieldValue} onChange={(event) => setFieldValue(event.target.value)} className='h-9 rounded-lg border border-border bg-background/80 px-3 text-sm text-text outline-none'><option value=''>Choose generator</option><option value='email'>Email</option><option value='uuid'>UUID</option><option value='string'>String</option><option value='number'>Number</option><option value='boolean'>Boolean</option><option value='date'>Date</option><option value='datetime'>Date-time</option></select><select value={selectedFieldRule?.changeScope || 'EACH_EXECUTION'} className='h-9 rounded-lg border border-border bg-background/80 px-3 text-sm text-text outline-none' aria-label='Generation scope'><option value='EACH_REQUEST'>Per request</option><option value='EACH_EXECUTION'>Per execution</option><option value='TEST_CASE'>Per test case</option><option value='SUITE_RUN'>Per suite run</option></select></>}{fieldSource === 'DATASET' && <><select value={fieldReference} onChange={(event) => { setFieldReference(event.target.value); setFieldColumn(''); }} className='h-9 min-w-48 rounded-lg border border-border bg-background/80 px-3 text-sm text-text outline-none'><option value=''>Select dataset</option>{testDataDatasets.map((dataset) => <option key={dataset.id} value={dataset.id}>{dataset.name}</option>)}</select><select value={fieldColumn} onChange={(event) => setFieldColumn(event.target.value)} className='h-9 min-w-48 rounded-lg border border-border bg-background/80 px-3 text-sm text-text outline-none'><option value=''>Select field/column</option>{datasetColumns.map((column) => <option key={column.id || column.name} value={column.name}>{column.name}</option>)}</select></>}{fieldSource === 'ENVIRONMENT' && <select value={fieldReference} onChange={(event) => setFieldReference(event.target.value)} className='h-9 min-w-64 rounded-lg border border-border bg-background/80 px-3 text-sm text-text outline-none'><option value=''>Select environment variable</option>{environmentOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select>}{fieldSource === 'SECRET' && <select value={fieldReference} onChange={(event) => setFieldReference(event.target.value)} className='h-9 min-w-64 rounded-lg border border-border bg-background/80 px-3 text-sm text-text outline-none'><option value=''>Select secret reference</option>{secretOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select>}{fieldSource === 'LINKED' && <select value={fieldReference} onChange={(event) => setFieldReference(event.target.value)} className='h-9 min-w-64 rounded-lg border border-border bg-background/80 px-3 text-sm text-text outline-none'><option value=''>Select source operation/path</option>{linkedOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select>}{fieldSource === 'RUNTIME' && <select value={fieldReference} onChange={(event) => setFieldReference(event.target.value)} className='h-9 min-w-64 rounded-lg border border-border bg-background/80 px-3 text-sm text-text outline-none'><option value=''>Select runtime variable</option>{runtimeVariables.map((variable) => <option key={variable.id} value={variable.id}>{variable.name}</option>)}</select>}{fieldSource === 'STATIC' && <><input value={fieldValue} onChange={(event) => setFieldValue(event.target.value)} className='h-9 min-w-64 rounded-lg border border-border bg-background/80 px-3 text-sm text-text outline-none' placeholder='Fixed value' /><label className='flex items-center gap-2 text-xs text-text-secondary'><input type='checkbox' checked={fieldSensitive} onChange={(event) => setFieldSensitive(event.target.checked)} />Store as sensitive secret</label></>}{fieldSaveMessage && <span role='status' className='text-xs text-text-secondary'>{fieldSaveMessage}</span>}</div>}
-                      {selectedField && fieldSource === 'DYNAMIC' && <label className='mt-2 flex items-center gap-2 text-xs text-text-secondary'>Generation scope<select value={fieldScope} onChange={(event) => setFieldScope(event.target.value)} className='h-8 rounded-lg border border-border bg-background/80 px-2 text-xs text-text outline-none'><option value='EACH_REQUEST'>Per request</option><option value='EACH_EXECUTION'>Per execution</option><option value='TEST_CASE'>Per test case</option><option value='SUITE_RUN'>Per suite run</option></select></label>}
-                    </section>
+                    {draft.pathParams.length > 0 && (
                     <section className='rounded-2xl border border-border bg-surface p-3'>
                       <div className='mb-3 flex items-center justify-between'>
                         <h3 className='font-medium text-text'>Path Parameters</h3>
@@ -4051,7 +3837,7 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
                       </div>
                       <div className='space-y-2'>
                         {draft.pathParams.length > 0 ? draft.pathParams.map((row, index) => (
-                          <div key={row.id} className='grid gap-2 md:grid-cols-[1fr_1fr_140px_1fr_auto]'>
+                          <div key={row.id} className='grid gap-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_94px_minmax(0,1fr)_auto]'>
                             <input value={row.key} onChange={(e) => setDraft((current) => ({ ...current, pathParams: current.pathParams.map((item) => item.id === row.id ? { ...item, key: e.target.value } : item) }))} className='h-10 rounded-xl border border-border bg-background/80 px-3 text-sm text-text outline-none' placeholder='Key' />
                             <input value={row.value} onChange={(e) => setDraft((current) => ({ ...current, pathParams: current.pathParams.map((item) => item.id === row.id ? { ...item, value: e.target.value } : item) }))} className='h-10 rounded-xl border border-border bg-background/80 px-3 text-sm text-text outline-none' placeholder='Value' />
                             <select className='h-10 rounded-xl border border-border bg-background/80 px-3 text-sm text-text outline-none'>
@@ -4069,10 +3855,10 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
                         )}
                       </div>
                     </section>
-
-                    <section className='rounded-2xl border border-border bg-surface p-3'>
+                    )}
+                    <section className='py-1'>
                       <div className='mb-3 flex items-center justify-between'>
-                        <h3 className='font-medium text-text'>Query Parameters</h3>
+                        <h3 className='font-medium text-text'>Query parameters</h3>
                         <div className='flex gap-2'>
                           <Button type='button' variant='outline' className='border-border bg-background/40 text-text' size='sm' onClick={() => setDraft((current) => ({ ...current, queryParams: [...current.queryParams, createIdRow()] }))}>
                             <Plus className='mr-2 h-4 w-4' />
@@ -4082,8 +3868,8 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
                       </div>
                       <div className='space-y-2'>
                         {draft.queryParams.map((row) => (
-                          <div key={row.id} className='grid gap-2 md:grid-cols-[72px_1fr_1fr_1fr_auto]'>
-                            <input type='checkbox' checked={row.enabled} onChange={(e) => setDraft((current) => ({ ...current, queryParams: current.queryParams.map((item) => item.id === row.id ? { ...item, enabled: e.target.checked } : item) }))} className='h-4 w-4 rounded border-white/20 accent-cyan-400' />
+                          <div key={row.id} className='grid gap-2 md:grid-cols-[24px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]'>
+                            <input type='checkbox' checked={row.enabled} onChange={(e) => setDraft((current) => ({ ...current, queryParams: current.queryParams.map((item) => item.id === row.id ? { ...item, enabled: e.target.checked } : item) }))} className='h-4 w-4 rounded border-border accent-primary' />
                             <input value={row.key} onChange={(e) => setDraft((current) => ({ ...current, queryParams: current.queryParams.map((item) => item.id === row.id ? { ...item, key: e.target.value } : item) }))} className='h-10 rounded-xl border border-border bg-background/80 px-3 text-sm text-text outline-none' placeholder='Key' />
                             <input value={row.value} onChange={(e) => setDraft((current) => ({ ...current, queryParams: current.queryParams.map((item) => item.id === row.id ? { ...item, value: e.target.value } : item) }))} className='h-10 rounded-xl border border-border bg-background/80 px-3 text-sm text-text outline-none' placeholder='Value' />
                             <input value={row.description} onChange={(e) => setDraft((current) => ({ ...current, queryParams: current.queryParams.map((item) => item.id === row.id ? { ...item, description: e.target.value } : item) }))} className='h-10 rounded-xl border border-border bg-background/80 px-3 text-sm text-text outline-none' placeholder='Description' />
@@ -4095,6 +3881,22 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
                         {draft.queryParams.length === 0 && <p className='text-sm text-text-secondary'>Add query parameters to build the request URL.</p>}
                       </div>
                     </section>
+                    <details className="rounded-lg border p-3">
+                      <summary className="cursor-pointer font-medium">Field Data classification
+                        <span className="ml-2 text-support text-text-secondary">{classifiedFields.length} {classifiedFields.length === 1 ? 'field' : 'fields'}</span>
+                      </summary>
+                      <p className="mt-2 text-support text-text-secondary">Choose how request fields get their values. Rules are shared with Test Data.</p>
+                      {classifiedFields.length === 0 ? <p className='mt-3 text-sm text-text-secondary'>Add a body, query, path, or header field to classify it.</p> : <div className='mt-3 grid gap-3 md:grid-cols-[minmax(0,1fr)_180px_minmax(0,1fr)_auto]'>
+                        <select value={selectedFieldKey} onChange={(event) => setSelectedFieldKey(event.target.value)} className='h-10 rounded-xl border border-border bg-background/80 px-3 text-sm text-text outline-none' aria-label='Select request field'>
+                          <option value=''>Select a request field</option>{classifiedFields.map((field) => <option key={`${field.location}|${field.path}`} value={`${field.location}|${field.path}`}>{field.path} · {field.location.toLowerCase()}</option>)}
+                        </select>
+                        {selectedField && <div className='rounded-xl border border-border bg-background/50 px-3 py-2 text-xs text-text-secondary'><span className='font-medium text-text'>{selectedFieldRule?.required ? 'REQUIRED' : 'OPTIONAL'}</span> · {selectedField.type}<br />{draft.method} {selectedApiEndpoint?.path || 'manual request'}</div>}
+                        {selectedField && <select value={fieldSource} onChange={(event) => setFieldSource(event.target.value as ApiFieldSource)} className='h-10 rounded-xl border border-border bg-background/80 px-3 text-sm text-text outline-none' aria-label='Field value source'><option value='DYNAMIC'>Dynamic</option><option value='STATIC'>Static</option><option value='DATASET'>Dataset</option><option value='ENVIRONMENT'>Environment</option><option value='SECRET'>Secret</option><option value='LINKED'>Linked</option><option value='RUNTIME'>Runtime</option></select>}
+                        {selectedField && <Button type='button' size='sm' onClick={() => void saveFieldClassification()}>Save</Button>}
+                      </div>}
+                      {selectedField && <div className='mt-3 flex flex-wrap items-center gap-2'>{fieldSource === 'DYNAMIC' && <><select value={fieldValue} onChange={(event) => setFieldValue(event.target.value)} className='h-9 rounded-lg border border-border bg-background/80 px-3 text-sm text-text outline-none'><option value=''>Choose generator</option><option value='email'>Email</option><option value='uuid'>UUID</option><option value='string'>String</option><option value='number'>Number</option><option value='boolean'>Boolean</option><option value='date'>Date</option><option value='datetime'>Date-time</option></select><select value={selectedFieldRule?.changeScope || 'EACH_EXECUTION'} className='h-9 rounded-lg border border-border bg-background/80 px-3 text-sm text-text outline-none' aria-label='Generation scope'><option value='EACH_REQUEST'>Per request</option><option value='EACH_EXECUTION'>Per execution</option><option value='TEST_CASE'>Per test case</option><option value='SUITE_RUN'>Per suite run</option></select></>}{fieldSource === 'DATASET' && <><select value={fieldReference} onChange={(event) => { setFieldReference(event.target.value); setFieldColumn(''); }} className='h-9 min-w-0 max-w-full rounded-lg border border-border bg-background/80 px-3 text-sm text-text outline-none'><option value=''>Select dataset</option>{testDataDatasets.map((dataset) => <option key={dataset.id} value={dataset.id}>{dataset.name}</option>)}</select><select value={fieldColumn} onChange={(event) => setFieldColumn(event.target.value)} className='h-9 min-w-0 max-w-full rounded-lg border border-border bg-background/80 px-3 text-sm text-text outline-none'><option value=''>Select field/column</option>{datasetColumns.map((column) => <option key={column.id || column.name} value={column.name}>{column.name}</option>)}</select></>}{fieldSource === 'ENVIRONMENT' && <select value={fieldReference} onChange={(event) => setFieldReference(event.target.value)} className='h-9 min-w-0 max-w-full rounded-lg border border-border bg-background/80 px-3 text-sm text-text outline-none'><option value=''>Select environment variable</option>{environmentOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select>}{fieldSource === 'SECRET' && <select value={fieldReference} onChange={(event) => setFieldReference(event.target.value)} className='h-9 min-w-0 max-w-full rounded-lg border border-border bg-background/80 px-3 text-sm text-text outline-none'><option value=''>Select secret reference</option>{secretOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select>}{fieldSource === 'LINKED' && <select value={fieldReference} onChange={(event) => setFieldReference(event.target.value)} className='h-9 min-w-0 max-w-full rounded-lg border border-border bg-background/80 px-3 text-sm text-text outline-none'><option value=''>Select source operation/path</option>{linkedOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select>}{fieldSource === 'RUNTIME' && <select value={fieldReference} onChange={(event) => setFieldReference(event.target.value)} className='h-9 min-w-0 max-w-full rounded-lg border border-border bg-background/80 px-3 text-sm text-text outline-none'><option value=''>Select runtime variable</option>{runtimeVariables.map((variable) => <option key={variable.id} value={variable.id}>{variable.name}</option>)}</select>}{fieldSource === 'STATIC' && <><input value={fieldValue} onChange={(event) => setFieldValue(event.target.value)} className='h-9 min-w-0 max-w-full rounded-lg border border-border bg-background/80 px-3 text-sm text-text outline-none' placeholder='Fixed value' /><label className='flex items-center gap-2 text-xs text-text-secondary'><input type='checkbox' checked={fieldSensitive} onChange={(event) => setFieldSensitive(event.target.checked)} />Store as sensitive secret</label></>}{fieldSaveMessage && <span role='status' className='text-xs text-text-secondary'>{fieldSaveMessage}</span>}</div>}
+                      {selectedField && fieldSource === 'DYNAMIC' && <label className='mt-2 flex items-center gap-2 text-xs text-text-secondary'>Generation scope<select value={fieldScope} onChange={(event) => setFieldScope(event.target.value)} className='h-8 rounded-lg border border-border bg-background/80 px-2 text-xs text-text outline-none'><option value='EACH_REQUEST'>Per request</option><option value='EACH_EXECUTION'>Per execution</option><option value='TEST_CASE'>Per test case</option><option value='SUITE_RUN'>Per suite run</option></select></label>}
+                    </details>
                   </div>
                 )}
 
@@ -4109,7 +3911,7 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
                     </div>
                     <div className='space-y-2'>
                       {draft.headers.map((row) => (
-                        <div key={row.id} className='grid gap-2 md:grid-cols-[1fr_1fr_auto]'>
+                        <div key={row.id} className='grid gap-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]'>
                           <input value={row.name} onChange={(e) => setDraft((current) => ({ ...current, headers: current.headers.map((item) => item.id === row.id ? { ...item, name: e.target.value } : item) }))} className='h-10 rounded-xl border border-border bg-background/80 px-3 text-sm text-text outline-none' placeholder='Header name' />
                           <input value={row.value} onChange={(e) => setDraft((current) => ({ ...current, headers: current.headers.map((item) => item.id === row.id ? { ...item, value: e.target.value } : item) }))} className='h-10 rounded-xl border border-border bg-background/80 px-3 text-sm text-text outline-none' placeholder='Header value' />
                           <button type='button' className='rounded-xl border border-border bg-background/40 px-3 text-sm text-text' onClick={() => setDraft((current) => ({ ...current, headers: current.headers.filter((item) => item.id !== row.id) }))}>
@@ -4231,20 +4033,13 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
 
                 {requestTab === 'body' && (
                   <section className='space-y-4 rounded-2xl border border-border bg-surface p-3'>
-                    <div className='flex flex-wrap gap-2'>
-                      {BODY_MODES.map((option) => (
-                        <button
-                          key={option.value}
-                          type='button'
-                          onClick={() => setDraft((current) => ({ ...current, bodyMode: option.value }))}
-                          className={`rounded-full border px-4 py-2 text-sm transition-colors ${
-                            draft.bodyMode === option.value ? 'border-cyan-400/40 bg-primary/15 text-primary' : 'border-border bg-background/40 text-text-secondary hover:bg-background/60'
-                          }`}
-                        >
-                          {option.label}
-                        </button>
-                      ))}
-                    </div>
+                    <label className="flex items-center gap-3">
+                      Body type
+                      <select aria-label="Body type" value={draft.bodyMode} className="min-w-0 rounded-lg border px-3"
+                        onChange={event => { const bodyMode = event.target.value as BodyMode; setDraft(current => ({ ...current, bodyMode })); }}>
+                        {BODY_MODES.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+                      </select>
+                    </label>
                     {draft.bodyMode === 'none' && <p className='rounded-2xl border border-dashed border-border bg-background/40 p-4 text-sm text-text-secondary'>No body will be sent.</p>}
                     {draft.bodyMode === 'raw' && (
                       <div className='space-y-3'>
@@ -4263,8 +4058,8 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
                     {draft.bodyMode === 'form-data' && (
                       <div className='space-y-2'>
                         {draft.formDataRows.map((row) => (
-                          <div key={row.id} className='grid gap-2 md:grid-cols-[72px_1fr_1fr_1fr_auto]'>
-                            <input type='checkbox' checked={row.enabled} onChange={(e) => setDraft((current) => ({ ...current, formDataRows: current.formDataRows.map((item) => item.id === row.id ? { ...item, enabled: e.target.checked } : item) }))} className='h-4 w-4 rounded border-white/20 accent-cyan-400' />
+                          <div key={row.id} className='grid gap-2 md:grid-cols-[24px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]'>
+                            <input type='checkbox' checked={row.enabled} onChange={(e) => setDraft((current) => ({ ...current, formDataRows: current.formDataRows.map((item) => item.id === row.id ? { ...item, enabled: e.target.checked } : item) }))} className='h-4 w-4 rounded border-border accent-primary' />
                             <input value={row.key} onChange={(e) => setDraft((current) => ({ ...current, formDataRows: current.formDataRows.map((item) => item.id === row.id ? { ...item, key: e.target.value } : item) }))} className='h-10 rounded-xl border border-border bg-background/80 px-3 text-sm text-text outline-none' placeholder='Key' />
                             <input value={row.value} onChange={(e) => setDraft((current) => ({ ...current, formDataRows: current.formDataRows.map((item) => item.id === row.id ? { ...item, value: e.target.value } : item) }))} className='h-10 rounded-xl border border-border bg-background/80 px-3 text-sm text-text outline-none' placeholder='Value' />
                             <input value={row.description} onChange={(e) => setDraft((current) => ({ ...current, formDataRows: current.formDataRows.map((item) => item.id === row.id ? { ...item, description: e.target.value } : item) }))} className='h-10 rounded-xl border border-border bg-background/80 px-3 text-sm text-text outline-none' placeholder='Description' />
@@ -4280,8 +4075,8 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
                     {draft.bodyMode === 'x-www-form-urlencoded' && (
                       <div className='space-y-2'>
                         {draft.urlEncodedRows.map((row) => (
-                          <div key={row.id} className='grid gap-2 md:grid-cols-[72px_1fr_1fr_1fr_auto]'>
-                            <input type='checkbox' checked={row.enabled} onChange={(e) => setDraft((current) => ({ ...current, urlEncodedRows: current.urlEncodedRows.map((item) => item.id === row.id ? { ...item, enabled: e.target.checked } : item) }))} className='h-4 w-4 rounded border-white/20 accent-cyan-400' />
+                          <div key={row.id} className='grid gap-2 md:grid-cols-[24px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]'>
+                            <input type='checkbox' checked={row.enabled} onChange={(e) => setDraft((current) => ({ ...current, urlEncodedRows: current.urlEncodedRows.map((item) => item.id === row.id ? { ...item, enabled: e.target.checked } : item) }))} className='h-4 w-4 rounded border-border accent-primary' />
                             <input value={row.key} onChange={(e) => setDraft((current) => ({ ...current, urlEncodedRows: current.urlEncodedRows.map((item) => item.id === row.id ? { ...item, key: e.target.value } : item) }))} className='h-10 rounded-xl border border-border bg-background/80 px-3 text-sm text-text outline-none' placeholder='Key' />
                             <input value={row.value} onChange={(e) => setDraft((current) => ({ ...current, urlEncodedRows: current.urlEncodedRows.map((item) => item.id === row.id ? { ...item, value: e.target.value } : item) }))} className='h-10 rounded-xl border border-border bg-background/80 px-3 text-sm text-text outline-none' placeholder='Value' />
                             <input value={row.description} onChange={(e) => setDraft((current) => ({ ...current, urlEncodedRows: current.urlEncodedRows.map((item) => item.id === row.id ? { ...item, description: e.target.value } : item) }))} className='h-10 rounded-xl border border-border bg-background/80 px-3 text-sm text-text outline-none' placeholder='Description' />
@@ -4343,18 +4138,18 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
 
                 {requestTab === 'settings' && (
                   <section className='space-y-4 rounded-2xl border border-border bg-surface p-3'>
-                    <div className='rounded-2xl border border-cyan-400/20 bg-cyan-400/5 p-3'>
+                    <div className='rounded-2xl border border-border bg-background p-3'>
                       <div className='mb-1 flex items-center justify-between gap-3'>
                         <div>
                           <div className='text-sm font-medium text-text'>Runtime test data</div>
                           <p className='mt-1 text-xs text-text-secondary'>Generate fresh values for this endpoint on every request.</p>
                         </div>
-                        <Badge variant='outline' className='border-cyan-400/30 bg-cyan-400/10 text-primary'>Per endpoint</Badge>
+                        <Badge variant='outline' className='border-primary/30 bg-selected text-primary'>Per endpoint</Badge>
                       </div>
                       {runtimeMappings.length > 0 ? (
                         <div className='mt-3 space-y-2'>
                           {runtimeMappings.map((mapping) => (
-                            <div key={mapping.field} className='grid gap-2 md:grid-cols-[1fr_180px_1fr]'>
+                            <div key={mapping.field} className='grid gap-2 md:grid-cols-[minmax(0,1fr)_minmax(0,180px)_minmax(0,1fr)]'>
                               <div className='flex items-center rounded-xl border border-border bg-surface px-3 text-sm text-text'>
                                 {mapping.field}
                               </div>
@@ -4406,64 +4201,63 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
                     </div>
                   </section>
                 )}
+                </div>
               </CardContent>
             </Card>
 
-            <div className='flex min-h-0 flex-1 flex-col gap-4'>
-              <Card className='relative z-10 flex min-h-0 flex-1 flex-col border-border bg-surface text-text'>
-                <CardHeader className='pb-3'>
-                  <div className='flex items-center justify-between gap-3'>
-                    <div>
-                      <CardTitle className='text-base text-text'>Response</CardTitle>
-                    </div>
-                    <div className='flex items-center gap-2'>
-                      {RESPONSE_TABS.map((tab) => (
-                        <button key={tab.value} type='button' onClick={() => setResponseTab(tab.value)} className={`rounded-xl px-3 py-2 text-xs transition-colors ${responseTab === tab.value ? 'bg-primary/15 text-primary' : 'text-text-secondary hover:bg-background/40 hover:text-text'}`}>
-                          {tab.label}
-                        </button>
-                      ))}
-                      <Button type='button' variant='outline' size='sm' className='border-border bg-background/40 text-text' onClick={() => void copyResponse()} disabled={!response.body} title='Copy response'>
-                        <Copy className='h-4 w-4' />
-                      </Button>
-                      <Button type='button' variant='outline' size='sm' className='border-error/30 bg-error/10 text-error hover:bg-error/20 disabled:border-border disabled:bg-background/40 disabled:text-text-secondary disabled:opacity-100' onClick={clearCurrentResponse} disabled={!response.body} title='Clear response'>
-                        <Trash2 className='h-4 w-4' />
-                      </Button>
-                    </div>
+            <Card className="relative z-10 min-w-0" role="region" aria-label="Response inspector">
+              <CardHeader className="p-4 pb-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <CardTitle>Response</CardTitle>
+                  <span role="status" className="flex flex-wrap items-center gap-2 text-support text-text-secondary">
+                    {loading ? 'Sending…' : response.startedAt || response.body || response.status ? <>
+                      <span className={response.status && response.status < 400 ? 'font-medium text-success' : 'font-medium text-error'}>
+                        {response.status ?? ''} {response.statusText}
+                      </span>
+                      {response.durationMs !== null && <span>{response.durationMs} ms</span>}
+                      {response.sizeBytes !== null && <span>{toReadableSize(response.sizeBytes)}</span>}
+                    </> : null}
+                  </span>
+                  <div className="ml-auto flex items-center gap-2">
+                    <button type="button" aria-controls="request-options" aria-expanded={editorOpen}
+                      className="rounded-md px-2 py-1.5 text-support text-text-secondary hover:bg-surface-secondary"
+                      onClick={() => setEditorOpen(!editorOpen)}>{editorOpen ? 'Hide editor' : 'Show editor'}</button>
+                    <ActionMenu label="Response actions" actions={[
+                      { label: 'Copy response', icon: Copy, onSelect: () => void copyResponse(), disabled: !response.body },
+                      { label: 'Clear response', icon: Trash2, onSelect: clearCurrentResponse, destructive: true,
+                        disabled: !response.startedAt && !response.body && !response.status },
+                    ]} />
                   </div>
-                </CardHeader>
-                <CardContent className='min-h-0 flex-1 space-y-4 overflow-y-auto scrollbar-none'>
-                  {responseTab === 'response' && (
-                    <>
-                      <div className='flex flex-wrap items-center justify-between gap-3'>
-                        <div className='flex items-center gap-2'>
-                          <Badge variant={response.status && response.status < 400 ? 'success' : response.status ? 'destructive' : 'outline'} className='px-3 py-1'>
-                            {response.status ? `${response.status} ${response.statusText}` : 'No response yet'}
-                          </Badge>
-                          <Badge variant='outline' className='border-border bg-background/40 text-text'>{response.durationMs ?? 0} ms</Badge>
-                          <Badge variant='outline' className='border-border bg-background/40 text-text'>{response.sizeBytes !== null ? toReadableSize(response.sizeBytes) : '0 B'}</Badge>
-                        </div>
-                        <div className='flex items-center gap-2'>
-                          {RESPONSE_VIEW_MODES.map((mode) => (
-                            <button key={mode.value} type='button' onClick={() => setResponseBodyView(mode.value)} className={`rounded-xl px-3 py-2 text-xs transition-colors ${responseBodyView === mode.value ? 'bg-background/60 text-text' : 'text-text-secondary hover:bg-background/40 hover:text-text'}`}>
-                              {mode.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                      <div className='rounded-2xl border border-border bg-surface p-3'>
-                        {responseBodyView === 'preview' ? (
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-3 p-4 pt-0">
+                <div className="flex flex-wrap items-center gap-1 border-b pb-2" role="group" aria-label="Inspect response">
+                  {RESPONSE_TABS.map(tab => (
+                    <button key={tab.value} type="button" aria-pressed={responseTab === tab.value} onClick={() => setResponseTab(tab.value)}
+                      className="rounded-md px-2 py-2 text-support font-medium text-text-secondary hover:bg-surface-secondary aria-pressed:bg-selected aria-pressed:text-primary">
+                      {tab.value === 'response' ? 'Body' : tab.label}
+                    </button>
+                  ))}
+                  {responseTab === 'response' && response.body && (
+                    <select aria-label="Response format" className="ml-auto rounded-md border bg-surface px-2 text-support"
+                      value={responseBodyView} onChange={event => setResponseBodyView(event.target.value as ResponseBodyView)}>
+                      {RESPONSE_VIEW_MODES.map(mode => <option key={mode.value} value={mode.value}>{mode.label}</option>)}
+                    </select>
+                  )}
+                </div>
+                {responseTab === 'response' && (
+                  <div className="min-w-0 overflow-auto">
+                        {response.body && responseBodyView === 'preview' ? (
                           <JsonViewer data={response.isJson ? parseJsonSafely(response.body) ?? response.body : response.body} className='border-0 bg-transparent' />
-                        ) : responseBodyDisplay ? (
+                        ) : response.body ? (
                           <pre className='max-h-[420px] overflow-auto whitespace-pre-wrap rounded-xl border border-border/60 bg-background/70 p-3 text-xs text-text'>
-                            {responseBodyView === 'pretty' && response.isJson ? response.body : responseBodyDisplay}
+                            {response.body}
                           </pre>
                         ) : (
-                          <div className='rounded-xl border border-dashed border-border bg-background/40 p-4 text-sm text-text-secondary'>Send a request to see the response here.</div>
+                          <div className='rounded-xl border border-dashed border-border bg-background/40 p-4 text-sm text-text-secondary'>{loading ? 'Waiting for a response…' : response.status ? 'The response body is empty.' : 'Send a request to inspect the response.'}</div>
                         )}
                       </div>
-                    </>
-                  )}
-
+                )}
                   {responseTab === 'headers' && (
                     <div className='rounded-2xl border border-border bg-surface p-3 text-sm text-text'>
                       {response.headers.length > 0 ? response.headers.map(([name, value]) => (
@@ -4496,6 +4290,9 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
                   )}
                 </CardContent>
               </Card>
+            {detailsOpen && <RequestDetails projectId={projectId} name={selectedApiEndpoint?.name || draft.name}
+              description={selectedItemDescription} method={draft.method} environment={selectedEnvironment?.name}
+              fields={classifiedFields.length} useTestData={useTestData} tests={response.tests} close={() => setDetailsOpen(false)} />}
 
               {false && <Card className='border-border bg-surface text-text'>
                 <CardHeader className='pb-3'>
@@ -4532,8 +4329,6 @@ const ApiExecutionPageContent: React.FC<{ projectId: string }> = ({ projectId })
                   </div>
                 </CardContent>
               </Card>}
-            </div>
-
             {false && (<Card className='border-border bg-surface text-text'>
               <CardHeader className='pb-3'>
                 <div className='flex flex-wrap items-center justify-between gap-3'>

@@ -575,3 +575,85 @@ test('project directory, first-run setup and archive recovery', async ({ page, r
   await directory.getByRole('button', { name: /All/ }).first().click();
   await expect(directory.getByRole('button', { name: 'Open project ' + name })).toBeVisible();
 });
+
+test('API workspace filters collections and preserves requests through inspection and menus', async ({ page, request }) => {
+  const project = await unwrap(await request.post(api + '/projects', {
+    headers: headers('*'), data: { name: 'API workspace ' + Date.now() },
+  }));
+  await page.addInitScript(value => sessionStorage.setItem('testforge_jwt', value), token([project.id]));
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto('/projects/' + project.id + '/apis');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const explorer = page.getByRole('complementary', { name: 'API Explorer' });
+  const editor = page.getByRole('group', { name: 'Request editor' });
+  const inspector = page.getByRole('region', { name: 'Response inspector' });
+  const url = page.getByRole('textbox', { name: 'Request URL' });
+  const file = page.waitForEvent('filechooser');
+  await button('Import API').click();
+  await (await file).setFiles({
+    name: 'inventory.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ openapi: '3.0.0', info: { title: 'Inventory', version: '1' },
+      paths: { '/items': { get: { summary: 'List items', operationId: 'listItems', responses: { '200': { description: 'Inventory' } } } } } })),
+  });
+  await button('Import files').click();
+  await expect(explorer.getByText(/^list ?items$/i)).toBeVisible();
+  await button('API workspace actions').click();
+  await page.getByRole('menuitem', { name: 'Collapse collections' }).click();
+  await expect(explorer.getByText(/^list ?items$/i)).toBeHidden();
+  await explorer.getByRole('searchbox').fill('/items');
+  await explorer.getByText(/^list ?items$/i).click();
+  await expect(url).toHaveValue(/items/);
+  await button('Request details').click();
+  await expect(page.getByRole('dialog', { name: 'Request details' })).toContainText(/list ?items/i);
+  await page.keyboard.press('Escape');
+  await button('API workspace actions').click();
+  await page.getByRole('menuitem', { name: 'Delete APIs' }).click();
+  await button('Keep APIs').click();
+  await expect(explorer.getByText(/^list ?items$/i)).toBeVisible();
+  await button('New Request').click();
+  const target = new URL('/api-workspace-fixture', page.url()).href;
+  await page.route(target, route => route.fulfill({ json: { result: 'inventory-ready' }, headers: { 'x-workspace': 'fixture' } }));
+  await url.fill(target);
+  await page.getByRole('combobox', { name: 'Request method' }).selectOption('POST');
+  await editor.getByRole('button', { name: /body/i }).click();
+  await page.getByRole('combobox', { name: 'Body type', exact: true }).selectOption('raw');
+  await button('More request options').click();
+  await page.getByRole('menuitem', { name: 'Scripts' }).click();
+  await expect(page.getByText('Pre-request script', { exact: true })).toBeVisible();
+  const useData = page.getByRole('checkbox', { name: 'Use Test Data for this request' });
+  await useData.check();
+  await button('Hide editor').click();
+  await expect(useData).toBeVisible();
+  await expect(useData).toBeChecked();
+  await useData.uncheck();
+  await button('Show editor').click();
+  await expect(url).toHaveValue(target);
+  await editor.getByRole('button', { name: /params/i }).click();
+  const sent = page.waitForRequest(target);
+  await button('Send').click();
+  expect((await sent).method()).toBe('POST');
+  await expect(inspector).toContainText('inventory-ready');
+  await inspector.getByRole('button', { name: 'Headers' }).click();
+  await expect(inspector).toContainText('x-workspace');
+  await inspector.getByRole('button', { name: 'Body' }).click();
+  await inspector.getByRole('combobox', { name: 'Response format' }).selectOption('preview');
+  await expect(inspector).toContainText('inventory-ready');
+  await button('Response actions').click();
+  await page.getByRole('menuitem', { name: 'Clear response' }).click();
+  await expect(inspector).toContainText('Send a request');
+  await button('Save').click();
+  await expect(explorer.getByText('Manual APIs', { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button('Explorer').click();
+  await expect(url).toHaveValue(target);
+  await expect(button('Send')).toBeVisible();
+  await button('More request options').click();
+  await expect(page.getByRole('menuitem', { name: 'Tests' })).toBeInViewport();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+k');
+  await expect(page.getByRole('dialog', { name: 'Quick search' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  expect(await page.locator('main').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(errors).toEqual([]);
+});

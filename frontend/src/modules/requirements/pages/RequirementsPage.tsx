@@ -1,10 +1,12 @@
+import { PageHeader } from '../../../components/layout/PageHeader';
+import { ActionMenu } from '../../../components/ui/ActionMenu';
 import { useClientPagination } from '../../../hooks/useClientPagination';
 import { ClientPageControls } from '../../../components/tables/ClientPageControls';
 // Requirements page — capture acceptance criteria, generate test cases, curate inclusion
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { projectModulePath } from '../../../routes/paths';
-import { Plus, Eye, EyeOff, CheckCircle, XCircle, Archive, Sparkles, RefreshCw, AlertTriangle, ChevronDown, ChevronRight, Edit2, Trash2, ToggleLeft, ToggleRight, Copy, FlaskConical, ArrowUp, ArrowDown, GitBranch, Clock, Upload } from 'lucide-react';
+import { Plus, CheckCircle, XCircle, Archive, Sparkles, RefreshCw, AlertTriangle, ChevronDown, ChevronRight, Edit2, Trash2, ToggleLeft, ToggleRight, Copy, FlaskConical, ArrowUp, ArrowDown, GitBranch, Clock, Upload } from 'lucide-react';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../../../components/ui/Card';
 import { Badge } from '../../../components/ui/Badge';
@@ -59,12 +61,6 @@ const getStatusBadgeVariant = (status: string) => {
     default:
       return 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900 dark:text-yellow-300';
   }
-};
-
-const getSourceBadgeVariant = (source: string) => {
-  if (source === 'ProjectAnalysis') return 'bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300';
-  if (source === 'Jira') return 'bg-cyan-100 text-cyan-700 dark:bg-cyan-900 dark:text-cyan-300';
-  return 'bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-300';
 };
 
 const getConfidenceColor = (confidence: number) => {
@@ -1154,9 +1150,18 @@ const RequirementsPageContent: React.FC<RequirementsPageProps & { projectId: str
   };
 
   const pendingReview = [...suggested].sort((a, b) => b.updatedAt - a.updatedAt);
-  const pendingPage = useClientPagination(pendingReview);
-  const approvedPage = useClientPagination(approved);
-  const archivedPage = useClientPagination(archived);
+  const [search, setSearch] = useState('');
+  const [captureVisible, setCaptureVisible] = useState<boolean>();
+  const capturing = isCreating || isGeneratingTestCases || showCaptureDraftBanner;
+  const showCapture = capturing || (captureVisible ?? pendingReview.length === 0);
+  const pending = section === 'requirements';
+  const suites = pending ? pendingReview : section === 'approved' ? approved : archived;
+  const term = search.trim().toLowerCase();
+  const matches = term ? suites.filter(req =>
+    [req.title, req.jiraIssueKey, req.category, ...req.acceptanceCriteria.map(ac => ac.text)]
+      .some(value => value?.toLowerCase().includes(term))
+  ) : suites;
+  const suitePage = useClientPagination(matches);
   const cancelTestCaseGeneration = () => {
     generationAbortControllerRef.current?.abort();
   };
@@ -1211,10 +1216,10 @@ const RequirementsPageContent: React.FC<RequirementsPageProps & { projectId: str
     <Card key={requirement.id} className='mb-3'>
       <CardContent className='p-4'>
         <div className='flex flex-wrap items-start justify-between gap-3'>
-          <div className='flex-1'>
-            <div className='flex items-center gap-2 mb-2'>
+          <div className='min-w-0 flex-1 basis-72 break-words'>
+            <div className='mb-2 flex flex-wrap items-center gap-2'>
               <h4 className='text-sm font-semibold text-text'>{requirement.title}</h4>
-              <Badge className={getSourceBadgeVariant(requirement.source)} variant='outline'>
+              <Badge variant="secondary">
                 {requirement.source === 'ProjectAnalysis' ? 'From Analysis' : requirement.source === 'Jira' ? 'Jira' : 'Manual'}
               </Badge>
               <Badge className={getStatusBadgeVariant(requirement.approvalStatus)} variant='outline'>
@@ -1261,42 +1266,21 @@ const RequirementsPageContent: React.FC<RequirementsPageProps & { projectId: str
               </div>
             )}
           </div>
-          <div className='ml-2 flex items-center gap-1'>
-            <Button
-              variant='ghost'
-              size='sm'
-              onClick={() => handleToggleSuiteView(requirement)}
-              title={isSuiteExpanded ? 'Hide test cases' : 'Show test cases'}
-              aria-label={isSuiteExpanded ? 'Hide test cases' : 'Show test cases'}
-            >
-              {isSuiteExpanded ? (
-                <EyeOff className='h-4 w-4' aria-hidden />
-              ) : (
-                <Eye className='h-4 w-4' aria-hidden />
-              )}
+          <div className="flex items-center gap-1">
+            <Button variant="outline" size="sm" aria-expanded={isSuiteExpanded}
+              onClick={() => handleToggleSuiteView(requirement)}>
+              {isSuiteExpanded ? 'Hide test cases' : 'Show test cases'}
             </Button>
-            {requirement.approvalStatus === 'Approved' && (
-              <Button
-                variant='ghost'
-                size='sm'
-                onClick={() => void handleStatusChange(requirement.id, 'Archived')}
-                title='Archive'
-                aria-label='Archive requirement'
-              >
-                <Archive className='h-4 w-4' aria-hidden />
-              </Button>
-            )}
-            <Button
-              variant='ghost'
-              size='sm'
-              onClick={() => {
+            <ActionMenu align="auto" label={'Actions for ' + requirement.title} actions={[
+              ...(requirement.approvalStatus === 'Approved' ? [{
+                label: 'Archive requirement', icon: Archive,
+                onSelect: () => void handleStatusChange(requirement.id, 'Archived'),
+              }] : []),
+              { label: 'Delete requirement', icon: Trash2, destructive: true, onSelect: () => {
                 setRequirementToDelete(requirement);
                 setDeleteOpen(true);
-              }}
-              aria-label='Delete requirement'
-            >
-              <Trash2 className='h-4 w-4 text-text-secondary' aria-hidden />
-            </Button>
+              } },
+            ]} />
           </div>
         </div>
 
@@ -1538,7 +1522,7 @@ const RequirementsPageContent: React.FC<RequirementsPageProps & { projectId: str
 
   if (isLoading) {
     return (
-      <div className='w-full px-4 py-8 sm:px-6 lg:px-8'>
+      <div className='mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8'>
         <h1 className='text-2xl font-bold text-text mb-6'>Requirements</h1>
         <div className='flex items-center justify-center py-16'>
           <p className='text-sm text-text-secondary'>Loading requirements...</p>
@@ -1549,73 +1533,70 @@ const RequirementsPageContent: React.FC<RequirementsPageProps & { projectId: str
 
   if (isError) {
     return (
-      <div className='w-full px-4 py-8 sm:px-6 lg:px-8'>
+      <div className='mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8'>
         <h1 className='text-2xl font-bold text-text mb-6'>Requirements</h1>
         <div className='flex items-center justify-center py-16'>
-          <p className='text-sm text-error'>Error loading requirements: {error?.message || 'Unknown error'}</p>
+          <EmptyState title="Unable to load requirements" description={error?.message}
+            action={{ label: 'Retry', onClick: () => void queryClient.invalidateQueries({ queryKey: queryKeys.requirements(projectId) }) }} />
         </div>
       </div>
     );
   }
 
   return (
-    <div className='w-full px-4 py-8 sm:px-6 lg:px-8'>
-      {section === 'requirements' && (
+    <div className='mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8'>
+      <PageHeader title={pending ? 'Requirements' : section === 'approved' ? 'Approved suites' : 'Archived requirements'}
+        description={pending
+          ? [activeRequirements.length + ' active', pendingReview.length + ' pending review', approved.length + ' approved',
+            activeRequirements.filter(req => req.source === 'Jira').length + ' from Jira'].join(' · ')
+          : section === 'approved' ? 'Review test cases ready for execution.' : 'Inspect previously archived and rejected suites.'}>
+        {pending && !capturing && (
+          <Button variant={showCapture ? 'outline' : 'default'} aria-expanded={showCapture}
+            aria-controls="requirement-capture" onClick={() => setCaptureVisible(!showCapture)}>
+            {showCapture ? <ChevronDown className="mr-2 h-4 w-4" aria-hidden /> : <Plus className="mr-2 h-4 w-4" aria-hidden />}
+            {showCapture ? 'Hide form' : 'New requirement'}
+          </Button>
+        )}
+      </PageHeader>
+      {pending && (
         <>
-      <div className='mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4'>
-        {[
-          { label: 'Requirements', value: activeRequirements.length, detail: 'Active items' },
-          { label: 'Pending review', value: pendingReview.length, detail: 'Suites awaiting approval' },
-          { label: 'Approved', value: approved.length, detail: 'Ready for execution' },
-          { label: 'From Jira', value: activeRequirements.filter((req) => req.source === 'Jira').length, detail: jiraConfigured ? 'Jira connected' : 'Jira not configured' },
-        ].map((metric) => (
-          <Card key={metric.label} className='border-border'>
-            <CardContent className='p-4'>
-              <p className='text-xs font-medium uppercase tracking-[0.12em] text-text-secondary'>{metric.label}</p>
-              <div className='mt-2 flex items-end justify-between gap-2'>
-                <span className='text-2xl font-semibold text-text'>{metric.value}</span>
-                <span className='text-right text-xs text-text-secondary'>{metric.detail}</span>
-              </div>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
-
-      <RequirementCaptureCard
-        key={`${projectId}-${captureFormKey}`}
-        draftStorageKey={projectId}
-        onGenerateTestCases={handleCaptureFromCriteria}
-        onImportFromJira={() => setJiraImportOpen(true)}
-        jiraConfigured={jiraConfigured}
-        apiOperationsCount={projectOperations.length}
-        apiOperationsLoading={projectOperationsLoading}
-        isSubmitting={isCreating || isGeneratingTestCases}
-        generateBlocked={captureBlockedByDraft}
-        generateBlockedMessage={
-          showCaptureDraftBanner && openDraftSuite
-            ? `You have an open draft "${openDraftSuite.title}". Continue it below, or reject it to start a new suite.`
-            : undefined
-        }
-        onViewOpenDraft={showCaptureDraftBanner && openDraftSuite ? scrollToDraftPanel : undefined}
-        onDiscardOpenDraft={
-          showCaptureDraftBanner && openDraftSuite
-            ? () => void rejectRequirementSuite(openDraftSuite)
-            : undefined
-        }
-        isDiscardingDraft={isRejectingSuite}
-        onCancelGeneration={cancelTestCaseGeneration}
-      />
-      <JiraImportDialog
-        open={jiraImportOpen}
-        onClose={() => setJiraImportOpen(false)}
-        onImport={handleImportFromJira}
-        isSubmitting={jiraImporting || isGeneratingTestCases}
-        jiraConfigured={jiraConfigured}
-      />
+          <div id="requirement-capture" hidden={!showCapture}>
+            <RequirementCaptureCard
+              key={`${projectId}-${captureFormKey}`}
+              draftStorageKey={projectId}
+              onGenerateTestCases={handleCaptureFromCriteria}
+              onImportFromJira={() => setJiraImportOpen(true)}
+              jiraConfigured={jiraConfigured}
+              apiOperationsCount={projectOperations.length}
+              apiOperationsLoading={projectOperationsLoading}
+              isSubmitting={isCreating || isGeneratingTestCases}
+              generateBlocked={captureBlockedByDraft}
+              generateBlockedMessage={
+                showCaptureDraftBanner && openDraftSuite
+                  ? `You have an open draft "${openDraftSuite.title}". Continue it below, or reject it to start a new suite.`
+                  : undefined
+              }
+              onViewOpenDraft={showCaptureDraftBanner && openDraftSuite ? scrollToDraftPanel : undefined}
+              onDiscardOpenDraft={
+                showCaptureDraftBanner && openDraftSuite
+                  ? () => void rejectRequirementSuite(openDraftSuite)
+                  : undefined
+              }
+              isDiscardingDraft={isRejectingSuite}
+              onCancelGeneration={cancelTestCaseGeneration}
+            />
+          </div>
+          <JiraImportDialog
+            open={jiraImportOpen}
+            onClose={() => setJiraImportOpen(false)}
+            onImport={handleImportFromJira}
+            isSubmitting={jiraImporting || isGeneratingTestCases}
+            jiraConfigured={jiraConfigured}
+          />
         </>
       )}
 
-      {section === 'requirements' && <div ref={suitePanelRef}>
+      {pending && (panelRequirement || isGeneratingTestCases || isGeneratingDesigns) && <div ref={suitePanelRef}>
         <GeneratedTestCasesPanel
           requirement={panelRequirement}
           designs={panelDesigns}
@@ -1642,59 +1623,36 @@ const RequirementsPageContent: React.FC<RequirementsPageProps & { projectId: str
         />
       </div>}
 
-      {section === 'requirements' && pendingReview.length > 0 && (
-        <div className='mb-8 rounded-2xl border border-border bg-surface p-6'>
-          <div className='mb-4 flex flex-wrap items-center justify-between gap-2'>
-            <div className='flex items-center gap-2'>
-              <h2 className='text-lg font-semibold text-text'>Pending review</h2>
-              <Badge variant='secondary'>{pendingReview.length}</Badge>
-            </div>
-            <Button
-              type='button'
-              variant='outline'
-              size='sm'
-              className='text-red-600 hover:text-red-700 dark:text-red-400'
-              disabled={isDeletingAllPending}
-              onClick={() => setDeleteAllPendingOpen(true)}
-              aria-label='Delete all pending review suites'
-            >
-              <Trash2 className='mr-2 h-4 w-4' aria-hidden />
-              {isDeletingAllPending ? 'Deleting…' : 'Delete all'}
-            </Button>
+      <section aria-label="Requirement suites" className="mb-8">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="flex items-center gap-2 text-lg font-semibold text-text">
+            {pending ? 'Pending review' : 'Test suites'}
+            <Badge variant="secondary">{term ? matches.length + ' of ' + suites.length : suites.length}</Badge>
+          </h2>
+          <div className="flex min-w-0 items-center gap-2">
+            {(suites.length > 0 || search) && (
+              <input type="search" aria-label="Search requirements" placeholder="Search title, criteria or Jira key"
+                className="h-10 w-80 min-w-0 rounded-lg border border-border bg-surface px-3 text-sm text-text focus:ring-2 focus:ring-primary"
+                value={search} onChange={event => { setSearch(event.target.value); suitePage.onPageChange(1); }} />
+            )}
+            {pending && pendingReview.length > 0 && !term && (
+              <ActionMenu label="Pending review actions" actions={[{
+                label: 'Delete all pending suites', icon: Trash2, destructive: true,
+                disabled: isDeletingAllPending, onSelect: () => setDeleteAllPendingOpen(true),
+              }]} />
+            )}
           </div>
-          <p className='mb-3 text-sm text-text-secondary'>
-            Generated suites appear here for review. Approve them for execution or archive them when they are no longer needed. Use the eye icon on a card to show or hide test cases inside that card.
-          </p>
-          {pendingReview.length > 0 ? pendingPage.items.map((req) => renderRequirementCard(req)) : (
-            <Card className='p-6 text-center'><p className='text-sm text-text-secondary'>No pending requirements.</p></Card>
-          )}
-          <ClientPageControls {...pendingPage} />
         </div>
-      )}
-
-      {section === 'approved' && <div className='mb-8'>
-        {approved.length === 0 ? (
-          <Card className='p-6 text-center'>
-            <p className='text-sm text-text-secondary'>
-              No approved suites yet. Generate test cases, select which to keep, then click Approve test suite.
-            </p>
-          </Card>
+        {matches.length ? suitePage.items.map(renderRequirementCard) : term ? (
+          <EmptyState title="No matching requirements" action={{ label: 'Clear search', onClick: () => setSearch('') }} />
         ) : (
-          approvedPage.items.map((req) => renderRequirementCard(req))
+          <EmptyState title={pending ? 'No suites awaiting review' : section === 'approved' ? 'No approved suites yet' : 'No archived requirements'}
+            description={pending ? 'Generate test cases and add a suite to pending review.' :
+              section === 'approved' ? 'Approve a suite after reviewing its test cases.' : 'Archived suites will appear here.'}
+            action={!pending ? { label: 'View requirements', onClick: () => navigate(projectModulePath(projectId, 'requirements')) } : undefined} />
         )}
-        <ClientPageControls {...approvedPage} />
-      </div>}
-
-      {section === 'archived' && <div className='mb-8'>
-        {archived.length === 0 ? (
-          <Card className='p-6 text-center'>
-            <p className='text-sm text-text-secondary'>No archived requirements.</p>
-          </Card>
-        ) : (
-          archivedPage.items.map((req) => renderRequirementCard(req))
-        )}
-        <ClientPageControls {...archivedPage} />
-      </div>}
+        <ClientPageControls {...suitePage} />
+      </section>
 
       {/* Assertion Picker Modal */}
       {attachAssertionOpen && selectedDesignId && (

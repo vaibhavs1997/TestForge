@@ -5,6 +5,7 @@ import { Archive, BarChart3, CheckCircle2, ClipboardList, ShieldCheck } from 'lu
 import { projectModulePath } from '../../../routes/paths';
 import { ProjectContextMissing } from '../../../components/shared/ProjectContextMissing';
 
+const TestCasesPage = lazy(() => import('../../suite/pages/TestCasesPage'));
 const RequirementsPage = lazy(() => import('../../requirements/pages/RequirementsPage'));
 const AnalysisPage = lazy(() => import('../../analysis/pages/AnalysisPage').then(m => ({ default: m.AnalysisPage })));
 const AssertionLibraryPage = lazy(() => import('../../assertion/pages/AssertionLibraryPage').then(m => ({ default: m.AssertionLibraryPage })));
@@ -16,6 +17,7 @@ interface RequirementsWorkspaceProps {
 /** Sub-nav: only screens with distinct routes. Review flow (strategy / test cases / execution) lives in the requirement review dialog. */
 const SUB_NAV_ITEMS = [
   { key: '', label: 'Requirements', path: '', icon: ClipboardList },
+  { key: 'cases', label: 'Test cases', path: '/cases', icon: ClipboardList },
   { key: 'approved', label: 'Approved', path: '/approved', icon: CheckCircle2 },
   { key: 'archived', label: 'Archived', path: '/archived', icon: Archive },
   { key: 'analysis', label: 'Analysis', path: '/analysis', icon: BarChart3 },
@@ -45,6 +47,7 @@ export const RequirementsWorkspace: React.FC<RequirementsWorkspaceProps> = ({ pr
         <Suspense fallback={<p role="status">Loading requirements workspace...</p>}>
           <Routes key={location.pathname}>
             <Route path='/' element={<RequirementsPage section='requirements' />} />
+            <Route path='cases' element={<TestCasesPage key={activeProjectId} projectId={activeProjectId} />} />
             <Route path='approved' element={<RequirementsPage section='approved' />} />
             <Route path='archived' element={<RequirementsPage section='archived' />} />
             <Route path='analysis' element={<AnalysisPage />} />

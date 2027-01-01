@@ -1,3 +1,4 @@
+import { ListTestCases } from '../../application/requirements/ListTestCases.js';
 // RequirementRoutes - Route definitions for Requirement Workspace
 import { Router } from 'express';
 import { RequirementController } from './RequirementController.js';
@@ -154,12 +155,14 @@ const requirementController = new RequirementController(
   getRequirementMappingContext,
   testDesignRepository,
   executionPlanRepository,
+  new ListTestCases(requirementRepository, testDesignRepository, executionPlanRepository),
   testCaseVersionService,
 );
 
 const router = Router();
 
 router.get('/projects/:projectId/requirement-mapping-contexts', asyncHandler((req, res) => requirementController.getProjectMappingContexts(req, res)));
+router.get('/projects/:projectId/test-cases', asyncHandler((req, res) => requirementController.listTestCases(req, res)));
 // Requirement routes
 router.get('/projects/:projectId/requirements', asyncHandler((req, res) => requirementController.listRequirements(req, res)));
 router.post('/projects/:projectId/requirements', asyncHandler((req, res) => requirementController.createRequirement(req, res)));

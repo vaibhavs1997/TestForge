@@ -25,6 +25,7 @@ const related = [
 ] as const;
 
 const sections = [
+  ['Test cases', 'requirements', 'cases'],
   ['Approved', 'requirements', 'approved'], ['Archived', 'requirements', 'archived'],
   ['Analysis', 'requirements', 'analysis'], ['Assertions', 'requirements', 'assertions'],
   ['Suites', 'execution', 'suites'], ['Automation', 'execution', 'automation'],

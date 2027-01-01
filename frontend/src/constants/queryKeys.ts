@@ -94,6 +94,7 @@ export const queryKeys = {
     ['execution-profiles', projectId, profileId] as const,
 
   // Suites
+  testCases: (projectId: string) => ['test-cases', projectId] as const,
   suites: (projectId: string) => ['suites', projectId] as const,
   suite: (projectId: string, suiteId: string) => ['suites', projectId, suiteId] as const,
 

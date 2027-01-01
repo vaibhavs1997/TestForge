@@ -746,3 +746,71 @@ test('Strategy review reads saved scenarios and preserves design filters without
   await expect(page.getByRole('checkbox', { name: /^Include in suite/ })).toHaveCount(designs.length);
   expect(mutations).toEqual([]);
 });
+
+test('Case library selects plans for a suite without adding or running them automatically', async ({ page, request }) => {
+  const fixture = await createExecutableFixture(request, { name: 'CaseLibrary' + Date.now(), path: '/orders' });
+  const path = '/projects/' + fixture.projectId;
+  const cases = await unwrap(await request.get(api + path + '/test-cases', { headers: headers([fixture.projectId]) }));
+  const ids = cases.flatMap((item: any) => item.plans.map((plan: any) => plan.id));
+  expect(ids.length).toBeGreaterThan(0);
+  expect(JSON.stringify(cases)).not.toMatch(/requestOverrides|requestTemplate|runtimeBindings/);
+  const other = await unwrap(await request.post(api + '/projects', { headers: headers('*'), data: { name: 'Other ' + Date.now() } }));
+  expect((await request.get(api + path + '/test-cases', { headers: headers([other.id]) })).ok()).toBe(false);
+  expect(await unwrap(await request.get(api + '/projects/' + other.id + '/test-cases', { headers: headers('*') }))).toEqual([]);
+  await page.addInitScript(value => sessionStorage.setItem('testforge_jwt', value), token([fixture.projectId]));
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const action = (name: string) => page.getByRole('menuitem', { name, exact: true });
+  await page.goto(path + '/requirements/cases');
+  await page.getByLabel('Search test cases').fill('unknown case text');
+  await button('Clear filters').click();
+  await page.getByLabel('Search test cases').fill(ids[0]);
+  await page.locator('details summary').first().click();
+  await page.getByRole('link', { name: 'Choose suite' }).first().click();
+  await button('Create suite').click();
+  const dialog = page.getByRole('dialog', { name: 'Create test suite' });
+  await dialog.getByLabel('Name').fill('Checkout smoke');
+  await dialog.getByLabel('Tags').fill('checkout, orders');
+  await dialog.getByRole('button', { name: 'Create suite' }).click();
+  await expect(page.getByLabel('Execution plan', { exact: true })).toHaveValue(ids[0]);
+  await expect(button('Run entire suite')).toBeDisabled();
+  await button('Add plan').click();
+  await expect(button('Plan 1 options')).toBeEnabled();
+  if (ids.length > 1) {
+    await button('Enter plan ID').click();
+    await page.getByLabel('Execution plan ID').fill(ids[1]);
+    await button('Add plan').click();
+    await button('Plan 2 options').click();
+    await action('Move up').click();
+    await expect(page.locator('ol li').filter({ has: button('Plan 1 options') })).toContainText(ids[1]);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button('Plan 1 options').click();
+  await action('Remove from suite').click();
+  await expect(button('Plan ' + Math.min(ids.length, 2) + ' options')).toHaveCount(0);
+  await button('Suite options').click();
+  await action('Duplicate suite').click();
+  await expect(page.getByRole('heading', { name: 'Checkout smoke (Copy)' })).toBeVisible();
+  await button('Suite options').click();
+  await action('Delete suite').click();
+  await button('Cancel').click();
+  await button('Suite options').click();
+  await action('Archive suite').click();
+  await expect(page.getByText(/Archived · Sequential/)).toBeVisible();
+  await page.getByLabel('Search suites').fill('orders');
+  await page.getByLabel('Suite status').selectOption('Draft');
+  await expect(page.getByRole('heading', { name: 'Checkout smoke', exact: true })).toBeVisible();
+  if (ids.length === 1) {
+    await page.getByLabel('Find a case').fill(ids[0]);
+    await page.getByLabel('Execution plan', { exact: true }).selectOption(ids[0]);
+    await button('Add plan').click();
+    await expect(button('Plan 1 options')).toBeEnabled();
+  }
+  await page.getByLabel('Suite status').selectOption('All');
+  await expect(page.getByRole('heading', { name: 'Checkout smoke', exact: true })).toBeVisible();
+  await button('Suite options').click();
+  await action('Activate suite').click();
+  await button('Activate').click();
+  await expect(button('Run entire suite')).toBeEnabled();
+  await expect(button('Add plan')).toHaveCount(0);
+  await expect(button('Plan 1 options')).toHaveCount(0);
+});

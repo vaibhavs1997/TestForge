@@ -1,3 +1,4 @@
+import { ListTestCases } from '../../application/requirements/ListTestCases.js';
 // RequirementController - Controller for Requirement Workspace endpoints
 import { Request, Response } from 'express';
 import { CreateRequirement } from '../../application/requirements/CreateRequirement.js';
@@ -39,8 +40,12 @@ export class RequirementController {
         private readonly getRequirementMappingContextUseCase: GetRequirementMappingContext,
         private readonly testDesignRepository: TestDesignRepository,
         private readonly executionPlanRepository: ExecutionPlanRepository,
+        private readonly listTestCasesUseCase: ListTestCases,
         private readonly testCaseVersionService?: TestCaseHistoryService,
     ) { }
+    async listTestCases(req: Request, res: Response): Promise<void> {
+        res.status(200).json(createSuccessResponse(await this.listTestCasesUseCase.execute(req.params.projectId)));
+    }
     async listRequirements(req: Request, res: Response): Promise<void> {
         const projectId = req.params.projectId;
         const approvalStatus = req.query.approvalStatus as string | undefined;

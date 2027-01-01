@@ -72,6 +72,8 @@ export const queryKeys = {
   requirements: (projectId: string) => ['requirements', projectId] as const,
   requirement: (projectId: string, requirementId: string) =>
     ['requirements', projectId, requirementId] as const,
+  testStrategy: (projectId: string, requirementId: string) =>
+    ['requirements', projectId, requirementId, 'strategy'] as const,
   testDesigns: (projectId: string, requirementId: string) =>
     ['test-designs', projectId, requirementId] as const,
   requirementMappingContext: (projectId: string, requirementId: string) =>

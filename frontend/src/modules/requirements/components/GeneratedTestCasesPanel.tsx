@@ -1,3 +1,4 @@
+import { ActionMenu } from '../../../components/ui/ActionMenu';
 import React from 'react';
 import { Sparkles, CheckCircle, XCircle, Clock, Loader2 } from 'lucide-react';
 import { Badge } from '../../../components/ui/Badge';
@@ -60,11 +61,11 @@ export const GeneratedTestCasesPanel: React.FC<GeneratedTestCasesPanelProps> = (
   const includedCount = designs.filter((d) => d.status !== 'Disabled').length;
 
   return (
-    <div className='mb-8 rounded-2xl border border-border bg-surface p-6' aria-busy={isGenerating}>
+    <div className='mb-8 rounded-lg border border-border bg-surface p-6' aria-busy={isGenerating}>
       <div className='mb-4 flex flex-wrap items-center justify-between gap-2'>
         <div>
           <div className='flex items-center gap-2'>
-            <h2 className='text-lg font-semibold text-text'>Generated test cases</h2>
+            <h2 className='break-words text-lg font-semibold text-text'>{requirement?.title || 'Generated test cases'}</h2>
             {isGenerating && (
               <Badge variant='secondary' className='inline-flex items-center gap-1.5'>
                 <Loader2 className='h-3.5 w-3.5 animate-spin' aria-hidden />
@@ -103,16 +104,11 @@ export const GeneratedTestCasesPanel: React.FC<GeneratedTestCasesPanelProps> = (
             </Button>
           )}
           {canRejectSuite && onRejectSuite && (
-            <Button
-              type='button'
-              size='sm'
-              variant='outline'
-              onClick={() => void onRejectSuite()}
-              disabled={isApproving || isRejecting}
-            >
-              <XCircle className='mr-2 h-4 w-4' />
-              {isRejecting ? 'Rejecting…' : 'Reject'}
-            </Button>
+            <ActionMenu label="Suite actions" align="auto" actions={[{
+              label: isRejecting ? 'Rejecting…' : 'Reject suite', icon: XCircle,
+              onSelect: () => void onRejectSuite(), destructive: true,
+              disabled: isApproving || isRejecting || isAddingToPending,
+            }]} />
           )}
           {isSuiteApproved && (
             <Badge className='bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300' variant='outline'>
@@ -157,6 +153,7 @@ export const GeneratedTestCasesPanel: React.FC<GeneratedTestCasesPanelProps> = (
             />
           )}
           <TestCasesListBlock
+            key={requirement.id}
             requirement={requirement}
             designs={designs}
             isLoading={isLoadingDesigns}

@@ -112,6 +112,11 @@ export class RequirementController {
         const report = await this.validateRequirementReadinessUseCase.execute(requirementId);
         res.status(200).json(createSuccessResponse(report));
     }
+    async getTestStrategy(req: Request, res: Response): Promise<void> {
+        const { projectId, requirementId } = req.params;
+        const strategy = await this.planTestStrategyUseCase.findSaved(projectId, requirementId);
+        res.status(200).json(createSuccessResponse({ strategy }));
+    }
     async planTestStrategy(req: Request, res: Response): Promise<void> {
         const { requirementId } = req.params;
         const strategy = await this.planTestStrategyUseCase.execute(requirementId);

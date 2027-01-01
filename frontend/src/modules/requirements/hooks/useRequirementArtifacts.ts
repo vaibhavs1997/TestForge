@@ -13,7 +13,6 @@ export function useRequirementArtifacts(projectId?: string, requirementId?: stri
     queryFn: () => projectId ? testDesignService.listByRequirement(projectId, requirementId!) : Promise.resolve([]),
     enabled: !!projectId && !!requirementId,
     staleTime: 60_000,
-    placeholderData: (previous) => previous,
   });
 
   const plansQuery = useQuery({
@@ -71,6 +70,7 @@ export function useRequirementArtifacts(projectId?: string, requirementId?: stri
     executionPlans,
     includedDesignCount,
     isLoadingDesigns: designsQuery.isLoading,
+    designsFailed: designsQuery.isError,
     isLoadingPlans: plansQuery.isLoading,
     refetchDesigns: designsQuery.refetch,
     refetchPlans: plansQuery.refetch,

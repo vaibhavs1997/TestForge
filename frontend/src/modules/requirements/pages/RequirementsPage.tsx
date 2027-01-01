@@ -6,7 +6,7 @@ import { ClientPageControls } from '../../../components/tables/ClientPageControl
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { projectModulePath } from '../../../routes/paths';
-import { Plus, CheckCircle, XCircle, Archive, Sparkles, RefreshCw, AlertTriangle, ChevronDown, ChevronRight, Edit2, Trash2, ToggleLeft, ToggleRight, Copy, FlaskConical, ArrowUp, ArrowDown, GitBranch, Clock, Upload } from 'lucide-react';
+import { Plus, CheckCircle, XCircle, Archive, Sparkles, RefreshCw, AlertTriangle, ChevronDown, ChevronRight, Edit2, Trash2, ToggleLeft, ToggleRight, FlaskConical, ArrowUp, ArrowDown, GitBranch, Clock, Upload } from 'lucide-react';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../../../components/ui/Card';
 import { Badge } from '../../../components/ui/Badge';
@@ -21,7 +21,7 @@ import { useAssertions } from '../../assertion/hooks/useAssertions';
 import { useAIProviders } from '../../ai-provider/hooks';
 import { requirementService } from '../services/requirementService';
 import { testDesignService } from '../services/testDesignService';
-import type { Requirement, ApprovalStatus, ValidationCategory, TestStrategy, StrategyCategorySection, StrategyItem, TestDesign, Assertion, RuntimeBinding, ExecutionPlan, CleanupStep, RequirementMappingContext } from '../types';
+import type { Requirement, ApprovalStatus, ValidationCategory, TestDesign, Assertion, RuntimeBinding, ExecutionPlan, CleanupStep, RequirementMappingContext } from '../types';
 import type { Assertion as ReusableAssertion } from '../../assertion/types';
 import { useQueryClient, useQuery } from '@tanstack/react-query';
 import { queryKeys } from '../../../constants';
@@ -31,7 +31,6 @@ import { TestCasesListBlock } from '../components/TestCasesListBlock';
 import { JiraImportDialog } from '../components/JiraImportDialog';
 import type { RequirementFormData } from '../types';
 import { useProjectApiOperations } from '../../api/hooks/useProjectApiOperations';
-import { resolveOperationLabel } from '../utils/operationDisplay';
 import {
   clearActiveRequirementId,
   readActiveRequirementId,
@@ -153,7 +152,6 @@ const RequirementsPageContent: React.FC<RequirementsPageProps & { projectId: str
   const [isDeletingAllPending, setIsDeletingAllPending] = useState(false);
   const [requirementToDelete, setRequirementToDelete] = useState<Requirement | undefined>(undefined);
   const [activeRequirement, setActiveRequirement] = useState<Requirement | undefined>(undefined);
-  const [expandedCategories, setExpandedCategories] = useState<Set<string>>(new Set());
   const [isGeneratingTestCases, setIsGeneratingTestCases] = useState(false);
   const generationAbortControllerRef = useRef<AbortController | null>(null);
   const [isApprovingSuite, setIsApprovingSuite] = useState(false);
@@ -352,8 +350,7 @@ const RequirementsPageContent: React.FC<RequirementsPageProps & { projectId: str
     staleTime: 30_000,
   });
 
-  const formatStrategyApiRef = (operationId: string) =>
-    resolveOperationLabel(projectOperations, operationId);
+
 
   useEffect(() => {
     requirementService
@@ -733,25 +730,6 @@ const RequirementsPageContent: React.FC<RequirementsPageProps & { projectId: str
     } finally {
       setToastOpen(true);
     }
-  };
-
-  const toggleCategory = (category: string) => {
-    setExpandedCategories(prev => {
-      const next = new Set(prev);
-      if (next.has(category)) {
-        next.delete(category);
-      } else {
-        next.add(category);
-      }
-      return next;
-    });
-  };
-
-  const toggleStrategyItem = (item: StrategyItem) => {
-    const newStatus = item.status === 'Enabled' ? 'Disabled' : 'Enabled';
-    setToastMessage(`Strategy item ${newStatus.toLowerCase()}`);
-    setToastType('success');
-    setToastOpen(true);
   };
 
   const openAIGenerate = () => {
@@ -1202,7 +1180,7 @@ const RequirementsPageContent: React.FC<RequirementsPageProps & { projectId: str
     const suiteDesignsLoading =
       isSuiteExpanded && artifactsRequirementId === requirement.id && artifacts.isLoadingDesigns;
     const canApproveInline =
-      isSuiteExpanded &&
+      isSuiteExpanded && !artifacts.designsFailed &&
       requirement.approvalStatus === 'Suggested' &&
       suiteDesignsLoaded.length > 0 &&
       activeRequirement?.id === requirement.id;
@@ -1288,6 +1266,7 @@ const RequirementsPageContent: React.FC<RequirementsPageProps & { projectId: str
           <div className='mt-4 border-t border-border pt-4'>
             {canApproveInline ? (
               <div className='mb-3 flex flex-wrap items-center justify-end gap-2'>
+                <span className='mr-auto text-sm text-text-secondary'>{suiteDesignsLoaded.filter(d => d.status !== 'Disabled').length} of {suiteDesignsLoaded.length} included</span>
                 <Button
                   type='button'
                   size='sm'
@@ -1297,31 +1276,31 @@ const RequirementsPageContent: React.FC<RequirementsPageProps & { projectId: str
                   <CheckCircle className='mr-2 h-4 w-4' aria-hidden />
                   {isApprovingSuite ? 'Approving…' : 'Approve test suite'}
                 </Button>
-                <Button
-                  type='button'
-                  size='sm'
-                  variant='outline'
-                  onClick={() => void handleRejectTestSuite()}
-                  disabled={isApprovingSuite || isRejectingSuite}
-                >
-                  <XCircle className='mr-2 h-4 w-4' aria-hidden />
-                  {isRejectingSuite ? 'Rejecting…' : 'Reject'}
-                </Button>
+                <ActionMenu label="Suite actions" actions={[{
+                  label: isRejectingSuite ? 'Rejecting…' : 'Reject suite', icon: XCircle,
+                  onSelect: () => void handleRejectTestSuite(), destructive: true,
+                  disabled: isApprovingSuite || isRejectingSuite,
+                }]} />
               </div>
             ) : null}
-            <TestCasesListBlock
-              requirement={requirement}
-              designs={suiteDesignsLoaded}
-              isLoading={suiteDesignsLoading}
-              onToggleIncluded={toggleDesignIncluded}
-              getPriorityBadgeClassName={getPriorityBadgeVariant}
-              operations={projectOperations}
-              onChangeOperation={handleUpdateDesignOperation}
-              onChangeRequestBody={handleUpdateDesignRequestBody}
-              allowRequestBodyEdit={requirement.approvalStatus === 'Suggested' || requirement.approvalStatus === 'Approved'}
-              isUpdatingMapping={artifacts.isUpdatingMapping}
-              allowMappingEdit={requirement.approvalStatus !== 'Approved' && requirement.approvalStatus !== 'Archived'}
-            />
+            {artifacts.designsFailed ? (
+              <EmptyState title="Unable to load test designs"
+                action={{ label: 'Retry', onClick: () => void artifacts.refetchDesigns() }} />
+            ) : (
+              <TestCasesListBlock
+                requirement={requirement}
+                designs={suiteDesignsLoaded}
+                isLoading={suiteDesignsLoading}
+                onToggleIncluded={toggleDesignIncluded}
+                getPriorityBadgeClassName={getPriorityBadgeVariant}
+                operations={projectOperations}
+                onChangeOperation={handleUpdateDesignOperation}
+                onChangeRequestBody={handleUpdateDesignRequestBody}
+                allowRequestBodyEdit={requirement.approvalStatus === 'Suggested' || requirement.approvalStatus === 'Approved'}
+                isUpdatingMapping={artifacts.isUpdatingMapping}
+                allowMappingEdit={requirement.approvalStatus !== 'Approved' && requirement.approvalStatus !== 'Archived'}
+              />
+            )}
             {requirement.approvalStatus === 'Suggested' ? (
               <p className='mt-2 text-xs text-text-secondary'>
                 Uncheck cases you do not want included when executing this suite.
@@ -1332,71 +1311,6 @@ const RequirementsPageContent: React.FC<RequirementsPageProps & { projectId: str
       </CardContent>
     </Card>
   );
-  };
-
-  const renderStrategySection = (section: StrategyCategorySection) => {
-    const isExpanded = expandedCategories.has(section.category);
-    const enabledCount = section.items.filter(item => item.status === 'Enabled').length;
-
-    return (
-      <div key={section.category} className='border border-border rounded-lg mb-3'>
-        <div className='p-4 flex items-center justify-between cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800' onClick={() => toggleCategory(section.category)}>
-          <div className='flex items-center gap-3'>
-            {isExpanded ? <ChevronDown className='h-5 w-5' /> : <ChevronRight className='h-5 w-5' />}
-            <h4 className='font-semibold text-text'>{section.category}</h4>
-            <Badge variant='secondary'>{enabledCount}/{section.items.length}</Badge>
-          </div>
-        </div>
-        {isExpanded && (
-          <div className='px-4 pb-4 space-y-2'>
-            {section.items.map((item) => (
-              <div key={item.id} className='border border-border rounded p-3 bg-white dark:bg-gray-900'>
-                <div className='flex items-start justify-between'>
-                  <div className='flex-1'>
-                    <div className='flex items-center gap-2 mb-1'>
-                      <h5 className='text-sm font-medium text-text'>{item.title}</h5>
-                      <Badge className={getPriorityBadgeVariant(item.priority)} variant='outline'>
-                        {item.priority}
-                      </Badge>
-                    </div>
-                    <p className='text-xs text-text-secondary mb-2'>{item.reason}</p>
-                    {item.relatedApis.length > 0 && (
-                      <div className='flex items-center gap-2 mb-1'>
-                        <span className='text-xs font-medium text-text-secondary'>APIs:</span>
-                        {item.relatedApis.map((api, idx) => (
-                          <Badge key={idx} variant='outline' className='text-xs font-mono'>
-                            {formatStrategyApiRef(api)}
-                          </Badge>
-                        ))}
-                      </div>
-                    )}
-                    {item.relatedData.length > 0 && (
-                      <div className='flex items-center gap-2'>
-                        <span className='text-xs font-medium text-text-secondary'>Data:</span>
-                        {item.relatedData.map((data, idx) => (
-                          <Badge key={idx} variant='outline' className='text-xs'>{data}</Badge>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                  <div className='ml-2 flex items-center gap-1'>
-                    <Button variant='ghost' size='sm' onClick={() => toggleStrategyItem(item)}>
-                      {item.status === 'Enabled' ? <ToggleRight className='h-4 w-4 text-green-600' /> : <ToggleLeft className='h-4 w-4 text-gray-400' />}
-                    </Button>
-                    <Button variant='ghost' size='sm'>
-                      <Edit2 className='h-4 w-4' />
-                    </Button>
-                    <Button variant='ghost' size='sm'>
-                      <Trash2 className='h-4 w-4 text-error' />
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    );
   };
 
   const renderExecutionTimeline = (plans: ExecutionPlan[]) => {

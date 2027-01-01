@@ -206,6 +206,7 @@ test('project URLs cannot authorize foreign resource IDs or AI provider referenc
   const requirement = await unwrap(await request.post(api + '/projects/' + foreign.id + '/requirements', { headers:headers('*'), data:{title:'Foreign requirement',description:'Private',category:'Functional',confidence:1,source:'manual',acceptanceCriteria:['private']} }));
   const path = api + '/projects/' + own.id + '/requirements/' + requirement.id;
   expect((await request.get(path, {headers:headers([own.id])})).status()).toBe(404);
+  expect((await request.get(path + '/strategy', {headers:headers([own.id])})).status()).toBe(404);
   expect((await request.patch(path, {headers:headers([own.id]),data:{title:'tampered'}})).status()).toBe(404);
   const provider = await unwrap(await request.post(api + '/projects/' + foreign.id + '/ai/providers', { headers:headers('*'), data:{name:'Fixture provider',provider:'Groq',model:'fixture',apiKey:'e2e-only-provider-key'} }));
   expect(provider.apiKey).not.toBe('e2e-only-provider-key');
@@ -703,4 +704,45 @@ test('Requirements workspace keeps drafts, filters suites and isolates destructi
   await page.keyboard.press('Escape');
   await expect(button('Actions for Verify stock')).toBeFocused();
   await expect(nav).toBeInViewport();
+});
+
+test('Strategy review reads saved scenarios and preserves design filters without generating data', async ({ page, request }) => {
+  const auth = headers('*');
+  const project = await unwrap(await request.post(api + '/projects', {
+    headers: auth, data: { name: 'Strategy review ' + Date.now() },
+  }));
+  const path = '/projects/' + project.id + '/requirements';
+  const requirement = await unwrap(await request.post(api + path, { headers: auth, data: {
+    title: 'Customer lookup', approvalStatus: 'Approved', source: 'Manual',
+    acceptanceCriteria: ['Return a customer for a valid ID', 'Reject an invalid customer ID'],
+  } }));
+  const root = api + path + '/' + requirement.id;
+  const saved = async () => (await unwrap(await request.get(root + '/strategy', { headers: auth }))).strategy;
+  expect(await saved()).toBeNull();
+  const strategy = await unwrap(await request.post(root + '/strategy', { headers: auth }));
+  expect((await saved()).id).toBe(strategy.id);
+  const designs = await unwrap(await request.post(root + '/designs', { headers: auth }));
+  expect(designs.length).toBeGreaterThan(0);
+  await page.addInitScript(value => sessionStorage.setItem('testforge_jwt', value), token([project.id]));
+  const mutations: string[] = [];
+  page.on('request', req => {
+    if (req.url().includes('/requirements/') && !['GET', 'OPTIONS'].includes(req.method())) mutations.push(req.url());
+  });
+  await page.goto(path + '/approved');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('Show test cases').click();
+  await page.getByLabel('Search designs').fill('no-such-design');
+  await button('Test strategy').click();
+  const review = page.getByRole('region', { name: 'Test strategy' });
+  await expect(review.locator('summary').first()).toContainText(strategy.sections[0].items[0].title);
+  await review.locator('summary').first().click();
+  await expect(review.locator('details[open]')).toHaveCount(1);
+  await review.getByLabel('Only show gaps').check();
+  await button('Test design').click();
+  await button('Clear filters').click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: /^Details for / }).first().click();
+  await expect(page.getByText('Request body', { exact: true })).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: /^Include in suite/ })).toHaveCount(designs.length);
+  expect(mutations).toEqual([]);
 });

@@ -176,6 +176,7 @@ router.post('/projects/:projectId/requirements/from-analysis/:analysisId', async
 router.get('/projects/:projectId/requirements/:requirementId/validate', asyncHandler((req, res) => requirementController.validateReadiness(req, res)));
 router.post('/projects/:projectId/requirements/:requirementId/generate-test-cases', asyncHandler((req, res) => requirementController.generateTestCases(req, res)));
 router.get('/projects/:projectId/requirements/:requirementId/coverage', asyncHandler((req, res) => requirementController.coverage(req, res)));
+router.get('/projects/:projectId/requirements/:requirementId/strategy', asyncHandler((req, res) => requirementController.getTestStrategy(req, res)));
 router.post('/projects/:projectId/requirements/:requirementId/strategy', asyncHandler((req, res) => requirementController.planTestStrategy(req, res)));
 router.post('/projects/:projectId/requirements/:requirementId/designs', asyncHandler((req, res) => requirementController.generateTestDesigns(req, res)));
 router.get('/projects/:projectId/requirements/:requirementId/mapping-context', asyncHandler((req, res) => requirementController.getMappingContext(req, res)));

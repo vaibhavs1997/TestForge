@@ -22,6 +22,11 @@ export class PlanTestStrategy {
     private readonly testStrategyRepository: TestStrategyRepository
   ) {}
 
+  async findSaved(projectId: string, requirementId: string): Promise<TestStrategyEntity | null> {
+    const strategies = await this.testStrategyRepository.findByProject(projectId);
+    return strategies.find(strategy => strategy.projectId === projectId && strategy.requirementId === requirementId) ?? null;
+  }
+
   async execute(requirementId: string): Promise<TestStrategyEntity> {
     const requirement = await this.requirementRepository.findById(requirementId);
     if (!requirement) {

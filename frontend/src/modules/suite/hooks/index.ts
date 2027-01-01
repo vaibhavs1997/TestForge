@@ -4,11 +4,17 @@ import { suiteService } from '../services';
 import type { TestSuite, TestSuiteFormData } from '../types';
 import { queryKeys } from '../../../constants';
 
+export const useTestCases = (projectId: string) => useQuery({
+  queryKey: queryKeys.testCases(projectId),
+  queryFn: () => suiteService.listTestCases(projectId),
+  staleTime: 0,
+});
+
 export const useSuites = (projectId?: string) => {
   const queryClient = useQueryClient();
   const queryKey = queryKeys.suites(projectId || '');
 
-  const { data: suites = [], isLoading, isError, error } = useQuery({
+  const { data: suites = [], isLoading, isError, error, refetch } = useQuery({
     queryKey,
     queryFn: async () => {
       if (!projectId) return [];
@@ -69,6 +75,7 @@ export const useSuites = (projectId?: string) => {
 
   return {
     suites,
+    refetch,
     isLoading,
     isError,
     error,

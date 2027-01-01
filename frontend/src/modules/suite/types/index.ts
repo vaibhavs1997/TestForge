@@ -37,3 +37,15 @@ export interface TestSuiteFormData {
   estimatedDuration: number;
   status: SuiteStatus;
 }
+export interface CaseSummary {
+  id: string;
+  title: string;
+  requirement: string;
+  approval: string;
+  priority: string;
+  status: string;
+  type?: string;
+  expected?: number;
+  mapping?: string;
+  plans: { id: string; status: string; version?: number }[];
+}

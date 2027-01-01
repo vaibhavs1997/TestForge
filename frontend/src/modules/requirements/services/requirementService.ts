@@ -64,6 +64,11 @@ class RequirementService extends ApiClient<Requirement> {
     return this.getCustom(path);
   }
 
+  async getTestStrategy(projectId: string, requirementId: string): Promise<TestStrategy | null> {
+    const path = '/projects/' + projectId + '/requirements/' + requirementId + '/strategy';
+    return (await this.getCustom<{ strategy: TestStrategy | null }>(path)).strategy;
+  }
+
   async planTestStrategy(projectId: string, requirementId: string): Promise<TestStrategy> {
     const path = `/projects/${projectId}/requirements/${requirementId}/strategy`;
     return this.post(path);

@@ -657,3 +657,50 @@ test('API workspace filters collections and preserves requests through inspectio
   expect(await page.locator('main').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   expect(errors).toEqual([]);
 });
+
+test('Requirements workspace keeps drafts, filters suites and isolates destructive actions', async ({ page, request }) => {
+  const project = await unwrap(await request.post(api + '/projects', {
+    headers: headers('*'), data: { name: 'Requirements review ' + Date.now() },
+  }));
+  const path = '/projects/' + project.id + '/requirements';
+  for (const [title, approvalStatus] of [['Track orders', 'Suggested'], ['Verify stock', 'Approved']]) {
+    await unwrap(await request.post(api + path, { headers: headers('*'), data: {
+      title, approvalStatus, source: 'Jira', jiraIssueKey: 'QA-42', acceptanceCriteria: ['Display shipment status'],
+    } }));
+  }
+  await page.addInitScript(value => sessionStorage.setItem('testforge_jwt', value), token([project.id]));
+  await page.goto(path);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const nav = page.getByRole('navigation', { name: 'Requirements navigation' });
+  await button('New requirement').click();
+  const title = page.getByLabel('Requirement title', { exact: false });
+  await title.fill('Retain draft');
+  await button('Import from Jira').click();
+  await expect(button('Open Jira import')).toBeVisible();
+  await button('Paste acceptance criteria').click();
+  await expect(title).toHaveValue('Retain draft');
+  await button('Hide form').click();
+  const search = page.getByRole('searchbox', { name: 'Search requirements' });
+  await search.fill('shipment');
+  await expect(button('Actions for Track orders')).toBeVisible();
+  await expect(button('Pending review actions')).toHaveCount(0);
+  await search.fill('missing');
+  await button('Clear search').click();
+  await button('Pending review actions').click();
+  await page.getByRole('menuitem', { name: 'Delete all pending suites' }).click();
+  await button('Cancel').click();
+  await button('Show test cases').click();
+  await button('Hide test cases').click();
+  await nav.getByText('Approved').click();
+  await search.fill('qa-42');
+  await button('Actions for Verify stock').click();
+  await page.getByRole('menuitem', { name: 'Archive requirement' }).click();
+  await expect(button('Actions for Verify stock')).toHaveCount(0);
+  await nav.getByText('Archived').click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button('Actions for Verify stock').click();
+  await expect(page.getByRole('menuitem', { name: 'Delete requirement' })).toBeInViewport();
+  await page.keyboard.press('Escape');
+  await expect(button('Actions for Verify stock')).toBeFocused();
+  await expect(nav).toBeInViewport();
+});
